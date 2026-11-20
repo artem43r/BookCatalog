@@ -1,8 +1,8 @@
 ﻿# Архитектура приложения
 
-- main.cpp — точка входа приложения.
-- mainwindow.h — объявление главного окна.
-- mainwindow.cpp — реализация интерфейса.
+- src/main.cpp — точка входа приложения.
+- src/windows/mainwindow.h — объявление главного окна.
+- src/windows/mainwindow.cpp — реализация интерфейса.
 - BookCatalog.pro — конфигурация проекта Qt.
 - docs/project-topic.md — форма выбора темы.
 
