@@ -2,6 +2,7 @@
 
 #include <QAction>
 #include <QComboBox>
+#include <QFormLayout>
 #include <QFont>
 #include <QHBoxLayout>
 #include <QKeySequence>
@@ -86,6 +87,8 @@ void MainWindow::createCentralWidget()
     setCentralWidget(central);
 
     auto *rootLayout = new QVBoxLayout(central);
+    rootLayout->setContentsMargins(18, 18, 18, 18);
+    rootLayout->setSpacing(12);
 
     auto *heading = new QLabel(QStringLiteral("Каталог книг"), central);
     QFont headingFont = heading->font();
@@ -101,17 +104,16 @@ void MainWindow::createCentralWidget()
     rootLayout->addWidget(description);
 
     auto *formGroup = new QGroupBox(QStringLiteral("Сведения о книге"), central);
-    auto *formLayout = new QVBoxLayout(formGroup);
+    auto *formLayout = new QFormLayout(formGroup);
+    formLayout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
 
     m_titleEdit = new QLineEdit(formGroup);
     m_titleEdit->setPlaceholderText(QStringLiteral("Введите название книги"));
-    formLayout->addWidget(new QLabel(QStringLiteral("Название:"), formGroup));
-    formLayout->addWidget(m_titleEdit);
+    formLayout->addRow(QStringLiteral("Название:"), m_titleEdit);
 
     m_authorEdit = new QLineEdit(formGroup);
     m_authorEdit->setPlaceholderText(QStringLiteral("Введите автора"));
-    formLayout->addWidget(new QLabel(QStringLiteral("Автор:"), formGroup));
-    formLayout->addWidget(m_authorEdit);
+    formLayout->addRow(QStringLiteral("Автор:"), m_authorEdit);
 
     m_genreCombo = new QComboBox(formGroup);
     m_genreCombo->addItems({
@@ -122,14 +124,12 @@ void MainWindow::createCentralWidget()
         QStringLiteral("Научная литература"),
         QStringLiteral("Другое")
     });
-    formLayout->addWidget(new QLabel(QStringLiteral("Жанр:"), formGroup));
-    formLayout->addWidget(m_genreCombo);
+    formLayout->addRow(QStringLiteral("Жанр:"), m_genreCombo);
 
     m_ratingSpin = new QSpinBox(formGroup);
     m_ratingSpin->setRange(1, 5);
     m_ratingSpin->setValue(5);
-    formLayout->addWidget(new QLabel(QStringLiteral("Рейтинг (1–5):"), formGroup));
-    formLayout->addWidget(m_ratingSpin);
+    formLayout->addRow(QStringLiteral("Рейтинг (1–5):"), m_ratingSpin);
 
     rootLayout->addWidget(formGroup);
 
@@ -140,6 +140,7 @@ void MainWindow::createCentralWidget()
     connect(clearButton, &QPushButton::clicked, this, &MainWindow::clearForm);
     buttonLayout->addWidget(saveButton);
     buttonLayout->addWidget(clearButton);
+    buttonLayout->addStretch();
     rootLayout->addLayout(buttonLayout);
 
     auto *futureArea = new QLabel(
@@ -150,7 +151,7 @@ void MainWindow::createCentralWidget()
     futureArea->setAlignment(Qt::AlignCenter);
     futureArea->setStyleSheet(QStringLiteral(
         "QLabel { border: 1px dashed palette(mid); border-radius: 6px; padding: 12px; color: palette(mid); }"));
-    rootLayout->addWidget(futureArea);
+    rootLayout->addWidget(futureArea, 1);
 }
 
 void MainWindow::clearForm()
