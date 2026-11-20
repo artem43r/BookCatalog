@@ -27,6 +27,11 @@ MainWindow::MainWindow(QWidget *parent)
     createToolBar();
     createCentralWidget();
 
+    m_statusTimer.setSingleShot(true);
+    connect(&m_statusTimer, &QTimer::timeout, this, [this] {
+        statusBar()->clearMessage();
+    });
+
     statusBar()->showMessage(QStringLiteral("Готово. Каркас приложения запущен."));
 }
 
@@ -155,19 +160,23 @@ void MainWindow::clearForm()
     m_genreCombo->setCurrentIndex(0);
     m_ratingSpin->setValue(5);
     m_titleEdit->setFocus();
-    statusBar()->showMessage(QStringLiteral("Форма очищена."), 3000);
+    showTemporaryStatus(QStringLiteral("Форма очищена."), 3000);
 }
 
 void MainWindow::saveBookPlaceholder()
 {
-    statusBar()->showMessage(
-        QStringLiteral("Это макет интерфейса: добавление книг реализуем на следующем этапе."), 5000);
+    showTemporaryStatus(QStringLiteral("Это макет интерфейса: добавление книг реализуем на следующем этапе."), 5000);
 }
 
 void MainWindow::searchPlaceholder()
 {
-    statusBar()->showMessage(
-        QStringLiteral("Поиск будет подключён после появления списка книг."), 5000);
+    showTemporaryStatus(QStringLiteral("Поиск будет подключён после появления списка книг."), 5000);
+}
+
+void MainWindow::showTemporaryStatus(const QString &message, int durationMs)
+{
+    statusBar()->showMessage(message);
+    m_statusTimer.start(durationMs);
 }
 
 void MainWindow::showAbout()

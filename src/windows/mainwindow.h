@@ -2,6 +2,7 @@
 #define MAINWINDOW_H
 
 #include <QMainWindow>
+#include <QTimer>
 
 class QLineEdit;
 class QComboBox;
@@ -26,6 +27,9 @@ private:
     void createMenus();
     void createToolBar();
     void createCentralWidget();
+    void showTemporaryStatus(const QString &message, int durationMs);
+
+    QTimer m_statusTimer;
 
     QLineEdit *m_titleEdit = nullptr;
     QLineEdit *m_authorEdit = nullptr;
