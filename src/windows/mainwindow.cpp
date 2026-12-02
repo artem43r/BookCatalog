@@ -12,6 +12,10 @@
 #include <QComboBox>
 #include <QFormLayout>
 #include <QFont>
+#include <QFile>
+#include <QGraphicsOpacityEffect>
+#include <QIcon>
+#include <QPropertyAnimation>
 #include <QHBoxLayout>
 #include <QKeySequence>
 #include <QGroupBox>
@@ -121,7 +125,7 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 
 void MainWindow::createActions()
 {
-    m_newAction = new QAction(QStringLiteral("Новая книга"), this);
+    m_newAction = new QAction(QIcon(QStringLiteral(":/book.png")), tr("Новая книга"), this);
     connect(m_newAction, &QAction::triggered, this, [this] { editBook(); });
     m_newAction->setToolTip(tr("Новая книга (Ctrl+N)"));
     m_deleteAction = new QAction(QStringLiteral("Удалить книгу"), this);
@@ -157,6 +161,12 @@ void MainWindow::createMenus()
 
     QMenu *helpMenu = menuBar()->addMenu(QStringLiteral("Справка"));
     helpMenu->addAction(m_aboutAction);
+    auto *theme = menuBar()->addMenu(tr("Вид"))->addAction(tr("Тёмная тема"));
+    theme->setCheckable(true);
+    connect(theme, &QAction::toggled, this, [this](bool dark) {
+        QFile style(QStringLiteral(":/dark.qss"));
+        setStyleSheet(dark && style.open(QIODevice::ReadOnly) ? QString::fromUtf8(style.readAll()) : QString());
+    });
 }
 
 void MainWindow::createToolBar()
@@ -299,9 +309,17 @@ void MainWindow::editBook(int sourceRow)
         }
         dialog.accept();
     });
-    if (dialog.exec() == QDialog::Accepted)
+    dialog.setWindowOpacity(0.0);
+    QPropertyAnimation fade(&dialog, "windowOpacity");
+    fade.setDuration(220);
+    fade.setStartValue(0.0);
+    fade.setEndValue(1.0);
+    fade.start();
+    if (dialog.exec() == QDialog::Accepted) {
         storeBook({title->text().trimmed(), author->text().trimmed(),
                    genre->currentText().trimmed(), rating->value()}, sourceRow);
+        showTemporaryStatus(tr("Книга сохранена"), 3000);
+    }
 }
 
 void MainWindow::deleteSelected()
@@ -326,7 +344,15 @@ void MainWindow::showSearch()
 
 void MainWindow::showTemporaryStatus(const QString &message, int durationMs)
 {
-    statusBar()->showMessage(message);
+    auto *bar = statusBar();
+    bar->showMessage(message);
+    auto *effect = new QGraphicsOpacityEffect(bar);
+    bar->setGraphicsEffect(effect);
+    auto *fade = new QPropertyAnimation(effect, "opacity", effect);
+    fade->setDuration(220);
+    fade->setStartValue(0.0);
+    fade->setEndValue(1.0);
+    fade->start(QAbstractAnimation::DeleteWhenStopped);
     m_statusTimer.start(durationMs);
 }
 

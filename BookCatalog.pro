@@ -13,3 +13,5 @@ HEADERS += \
     src/windows/mainwindow.h
 
 INCLUDEPATH += src/windows
+
+RESOURCES += resources/catalog.qrc

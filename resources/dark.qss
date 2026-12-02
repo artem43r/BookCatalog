@@ -1,0 +1,4 @@
+QWidget { background-color: #222830; color: #eef0f4; }
+QLineEdit, QComboBox, QSpinBox, QTableView { background-color: #303945; }
+QPushButton, QToolButton, QHeaderView::section { background-color: #384453; color: #eef0f4; padding: 5px; }
+QPushButton:hover, QToolButton:hover { background-color: #496583; }
