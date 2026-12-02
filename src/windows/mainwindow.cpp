@@ -1,6 +1,8 @@
 #include "mainwindow.h"
 
 #include <QAction>
+#include <QApplication>
+#include <QKeyEvent>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QHeaderView>
@@ -89,6 +91,7 @@ MainWindow::MainWindow(QWidget *parent)
     createToolBar();
     createModel();
     createCentralWidget();
+    qApp->installEventFilter(this);
 
     m_statusTimer.setSingleShot(true);
     connect(&m_statusTimer, &QTimer::timeout, this, [this] {
@@ -98,13 +101,31 @@ MainWindow::MainWindow(QWidget *parent)
     statusBar()->showMessage(QStringLiteral("Каталог готов."));
 }
 
+bool MainWindow::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() == QEvent::KeyPress && QApplication::activeWindow() == this) {
+        const auto *key = static_cast<QKeyEvent *>(event);
+        if (key->modifiers() == Qt::ControlModifier && key->key() == Qt::Key_N) {
+            if (!key->isAutoRepeat())
+                m_newAction->trigger();
+            return true;
+        }
+        if (key->modifiers() == Qt::ControlModifier && key->key() == Qt::Key_D) {
+            if (!key->isAutoRepeat())
+                m_deleteAction->trigger();
+            return true;
+        }
+    }
+    return QMainWindow::eventFilter(watched, event);
+}
+
 void MainWindow::createActions()
 {
     m_newAction = new QAction(QStringLiteral("Новая книга"), this);
-    m_newAction->setShortcut(QKeySequence::New);
     connect(m_newAction, &QAction::triggered, this, [this] { editBook(); });
+    m_newAction->setToolTip(tr("Новая книга (Ctrl+N)"));
     m_deleteAction = new QAction(QStringLiteral("Удалить книгу"), this);
-    m_deleteAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_D));
+    m_deleteAction->setToolTip(tr("Удалить книгу (Ctrl+D)"));
     connect(m_deleteAction, &QAction::triggered, this, &MainWindow::deleteSelected);
 
     m_clearAction = new QAction(QStringLiteral("Очистить форму"), this);
