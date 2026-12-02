@@ -7,7 +7,17 @@
 #include <QDialogButtonBox>
 #include <QHeaderView>
 #include <QSortFilterProxyModel>
-#include <QStandardItemModel>
+#include <QRegularExpression>
+#include <QSignalBlocker>
+#include <QCloseEvent>
+#include <QDir>
+#include <QSettings>
+#include <QSet>
+#include <QSqlDatabase>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QSqlTableModel>
+#include <QStandardPaths>
 #include <QTableView>
 #include <QComboBox>
 #include <QFormLayout>
@@ -39,6 +49,35 @@
 #include <QToolBar>
 #include <QVBoxLayout>
 #include <QWidget>
+
+class CatalogFilter : public QSortFilterProxyModel
+{
+public:
+    using QSortFilterProxyModel::QSortFilterProxyModel;
+
+    void setGenre(const QString &genre)
+    {
+        m_genre = genre;
+        invalidate();
+    }
+
+protected:
+    bool filterAcceptsRow(int row, const QModelIndex &parent) const override
+    {
+        const auto genre = sourceModel()->index(row, 2, parent).data().toString();
+        if (!m_genre.isEmpty() && genre != m_genre)
+            return false;
+        const auto query = filterRegularExpression();
+        for (int column = 0; column < 3; ++column) {
+            if (query.match(sourceModel()->index(row, column, parent).data().toString()).hasMatch())
+                return true;
+        }
+        return false;
+    }
+
+private:
+    QString m_genre;
+};
 
 class GenreChart : public QWidget
 {
@@ -104,6 +143,8 @@ MainWindow::MainWindow(QWidget *parent)
     createToolBar();
     createModel();
     createCentralWidget();
+    const QSettings settings;
+    restoreGeometry(settings.value(QStringLiteral("windowGeometry")).toByteArray());
     qApp->installEventFilter(this);
 
     m_statusTimer.setSingleShot(true);
@@ -112,6 +153,21 @@ MainWindow::MainWindow(QWidget *parent)
     });
 
     statusBar()->showMessage(QStringLiteral("Каталог готов."));
+}
+
+MainWindow::~MainWindow()
+{
+    m_proxy->setSourceModel(nullptr);
+    delete m_books;
+    QSqlDatabase::removeDatabase(QStringLiteral("book-catalog"));
+}
+
+void MainWindow::closeEvent(QCloseEvent *event)
+{
+    QSettings settings;
+    settings.setValue(QStringLiteral("windowGeometry"), saveGeometry());
+    settings.setValue(QStringLiteral("darkTheme"), m_dark);
+    QMainWindow::closeEvent(event);
 }
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
@@ -175,10 +231,15 @@ void MainWindow::createMenus()
     helpMenu->addAction(m_aboutAction);
     auto *theme = menuBar()->addMenu(tr("Вид"))->addAction(tr("Тёмная тема"));
     theme->setCheckable(true);
-    connect(theme, &QAction::toggled, this, [this](bool dark) {
-        QFile style(QStringLiteral(":/dark.qss"));
-        setStyleSheet(dark && style.open(QIODevice::ReadOnly) ? QString::fromUtf8(style.readAll()) : QString());
-    });
+    connect(theme, &QAction::toggled, this, &MainWindow::applyTheme);
+    theme->setChecked(QSettings().value(QStringLiteral("darkTheme"), false).toBool());
+}
+
+void MainWindow::applyTheme(bool dark)
+{
+    m_dark = dark;
+    QFile style(QStringLiteral(":/dark.qss"));
+    setStyleSheet(dark && style.open(QIODevice::ReadOnly) ? QString::fromUtf8(style.readAll()) : QString());
 }
 
 void MainWindow::createToolBar()
@@ -208,15 +269,42 @@ void MainWindow::createCentralWidget()
 
     m_search = new QLineEdit(central);
     m_search->setPlaceholderText(QStringLiteral("Поиск по названию, автору и жанру"));
-    rootLayout->addWidget(m_search);
-    m_proxy = new QSortFilterProxyModel(this);
+    auto *filters = new QHBoxLayout;
+    filters->addWidget(m_search, 1);
+    m_filterGenre = new QComboBox(central);
+    filters->addWidget(m_filterGenre);
+    rootLayout->addLayout(filters);
+    m_proxy = new CatalogFilter(this);
     m_proxy->setSourceModel(m_books);
-    m_proxy->setFilterKeyColumn(-1);
     m_proxy->setFilterCaseSensitivity(Qt::CaseInsensitive);
     connect(m_search, &QLineEdit::textChanged, m_proxy, &QSortFilterProxyModel::setFilterFixedString);
+    connect(m_filterGenre, &QComboBox::currentIndexChanged, this, [this] {
+        m_proxy->setGenre(m_filterGenre->currentData().toString());
+    });
+
+    const auto refreshGenres = [this] {
+        const auto previous = m_filterGenre->currentData().toString();
+        QSet<QString> distinct;
+        for (int row = 0; row < m_books->rowCount(); ++row)
+            distinct.insert(m_books->index(row, 2).data().toString());
+        auto genres = distinct.values();
+        genres.sort(Qt::CaseInsensitive);
+        const QSignalBlocker guard(m_filterGenre);
+        m_filterGenre->clear();
+        m_filterGenre->addItem(tr("Все жанры"), QString());
+        for (const auto &genre : genres)
+            m_filterGenre->addItem(genre, genre);
+        m_filterGenre->setCurrentIndex(qMax(0, m_filterGenre->findData(previous)));
+        m_proxy->setGenre(m_filterGenre->currentData().toString());
+    };
+    connect(m_books, &QAbstractItemModel::modelReset, this, refreshGenres);
+    connect(m_books, &QAbstractItemModel::rowsInserted, this, refreshGenres);
+    connect(m_books, &QAbstractItemModel::rowsRemoved, this, refreshGenres);
+    refreshGenres();
 
     m_table = new QTableView(central);
     m_table->setModel(m_proxy);
+    m_table->hideColumn(4);
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_table->setSelectionMode(QAbstractItemView::SingleSelection);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -247,16 +335,51 @@ void MainWindow::createCentralWidget()
 
 void MainWindow::createModel()
 {
-    auto *model = new QStandardItemModel(0, 4, this);
-    model->setHorizontalHeaderLabels({tr("Название"), tr("Автор"), tr("Жанр"), tr("Рейтинг")});
+    const QString directory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("book-catalog"));
+    const bool directoryReady = !directory.isEmpty() && QDir().mkpath(directory);
+    if (directoryReady)
+        db.setDatabaseName(QDir(directory).filePath(QStringLiteral("catalog.sqlite")));
+    const bool opened = directoryReady && db.open();
+    const bool firstUse = opened && !db.tables().contains(QStringLiteral("books"));
+    QSqlQuery schema(db);
+    const bool ready = opened && schema.exec(QStringLiteral(
+        "CREATE TABLE IF NOT EXISTS books (title TEXT NOT NULL, author TEXT NOT NULL, "
+        "genre TEXT NOT NULL, rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5), "
+        "id INTEGER PRIMARY KEY)"));
+    auto *model = new QSqlTableModel(this, db);
     m_books = model;
+    if (!ready) {
+        const QString detail = opened ? schema.lastError().text() : db.lastError().text();
+        QMessageBox::critical(this, tr("Хранилище недоступно"),
+                              tr("Не удалось открыть базу каталога. %1").arg(detail));
+        return;
+    }
+    model->setTable(QStringLiteral("books"));
+    model->setHeaderData(0, Qt::Horizontal, tr("Название"));
+    model->setHeaderData(1, Qt::Horizontal, tr("Автор"));
+    model->setHeaderData(2, Qt::Horizontal, tr("Жанр"));
+    model->setHeaderData(3, Qt::Horizontal, tr("Рейтинг"));
+    reloadBooks();
+    if (firstUse)
     appendBooks({
-        {tr("Дюна"), tr("Фрэнк Герберт"), tr("Фантастика"), 5},
-        {tr("Солярис"), tr("Станислав Лем"), tr("Фантастика"), 5},
-        {tr("Хоббит"), tr("Джон Толкин"), tr("Фэнтези"), 5},
-        {tr("Десять негритят"), tr("Агата Кристи"), tr("Детектив"), 4},
-        {tr("Отцы и дети"), tr("Иван Тургенев"), tr("Роман"), 4}
-    });
+            {tr("Дюна"), tr("Фрэнк Герберт"), tr("Фантастика"), 5},
+            {tr("Солярис"), tr("Станислав Лем"), tr("Фантастика"), 5},
+            {tr("Хоббит"), tr("Джон Толкин"), tr("Фэнтези"), 5},
+            {tr("Десять негритят"), tr("Агата Кристи"), tr("Детектив"), 4},
+            {tr("Отцы и дети"), tr("Иван Тургенев"), tr("Роман"), 4}
+        });
+}
+
+void MainWindow::reloadBooks()
+{
+    auto *model = static_cast<QSqlTableModel *>(m_books);
+    if (!model->select()) {
+        QMessageBox::warning(this, tr("Ошибка чтения"), model->lastError().text());
+        return;
+    }
+    while (model->canFetchMore())
+        model->fetchMore();
 }
 
 Book MainWindow::bookAt(int row) const
@@ -265,27 +388,57 @@ Book MainWindow::bookAt(int row) const
             m_books->index(row, 2).data().toString(), m_books->index(row, 3).data().toInt()};
 }
 
-void MainWindow::storeBook(const Book &book, int row)
+bool MainWindow::storeBook(const Book &book, int row)
 {
-    if (row < 0) {
-        appendBooks({book});
-        return;
-    }
-    m_books->setData(m_books->index(row, 0), book.title);
-    m_books->setData(m_books->index(row, 1), book.author);
-    m_books->setData(m_books->index(row, 2), book.genre);
-    m_books->setData(m_books->index(row, 3), book.rating);
+    return writeBooks({book}, row);
 }
 
 bool MainWindow::appendBooks(const QList<Book> &books)
 {
-    auto *model = static_cast<QStandardItemModel *>(m_books);
-    for (const auto &book : books) {
-        auto *rating = new QStandardItem;
-        rating->setData(book.rating, Qt::DisplayRole);
-        model->appendRow({new QStandardItem(book.title), new QStandardItem(book.author),
-                          new QStandardItem(book.genre), rating});
+    return writeBooks(books);
+}
+
+bool MainWindow::writeBooks(const QList<Book> &books, int row)
+{
+    if (books.isEmpty())
+        return true;
+    auto db = static_cast<QSqlTableModel *>(m_books)->database();
+    if (!db.transaction()) {
+        QMessageBox::warning(this, tr("Ошибка записи"), db.lastError().text());
+        return false;
     }
+
+    QSqlQuery write(db);
+    const bool prepared = write.prepare(row < 0
+        ? QStringLiteral("INSERT INTO books(title, author, genre, rating) VALUES(?, ?, ?, ?)")
+        : QStringLiteral("UPDATE books SET title=?, author=?, genre=?, rating=? WHERE id=?"));
+    if (!prepared) {
+        db.rollback();
+        QMessageBox::warning(this, tr("Ошибка запроса"), write.lastError().text());
+        return false;
+    }
+
+    for (const Book &book : books) {
+        write.bindValue(0, book.title);
+        write.bindValue(1, book.author);
+        write.bindValue(2, book.genre);
+        write.bindValue(3, book.rating);
+        if (row >= 0)
+            write.bindValue(4, m_books->index(row, 4).data());
+        if (!write.exec()) {
+            db.rollback();
+            QMessageBox::warning(this, tr("Ошибка сохранения"), write.lastError().text());
+            return false;
+        }
+    }
+
+    if (!db.commit()) {
+        const QString error = db.lastError().text();
+        db.rollback();
+        QMessageBox::warning(this, tr("Ошибка транзакции"), error);
+        return false;
+    }
+    reloadBooks();
     return true;
 }
 
@@ -328,9 +481,9 @@ void MainWindow::editBook(int sourceRow)
     fade.setEndValue(1.0);
     fade.start();
     if (dialog.exec() == QDialog::Accepted) {
-        storeBook({title->text().trimmed(), author->text().trimmed(),
-                   genre->currentText().trimmed(), rating->value()}, sourceRow);
-        showTemporaryStatus(tr("Книга сохранена"), 3000);
+        if (storeBook({title->text().trimmed(), author->text().trimmed(),
+                       genre->currentText().trimmed(), rating->value()}, sourceRow))
+            showTemporaryStatus(tr("Книга сохранена"), 3000);
     }
 }
 
@@ -339,8 +492,19 @@ void MainWindow::deleteSelected()
     const auto index = m_proxy->mapToSource(m_table->currentIndex());
     if (!index.isValid())
         return;
-    if (QMessageBox::question(this, tr("Удаление"), tr("Удалить выбранную книгу?")) == QMessageBox::Yes)
-        m_books->removeRow(index.row());
+    const QVariant id = m_books->index(index.row(), 4).data();
+    if (QMessageBox::question(this, tr("Удаление"), tr("Удалить выбранную книгу?")) != QMessageBox::Yes)
+        return;
+
+    QSqlQuery query(static_cast<QSqlTableModel *>(m_books)->database());
+    query.prepare(QStringLiteral("DELETE FROM books WHERE id = ?"));
+    query.addBindValue(id);
+    if (!query.exec()) {
+        QMessageBox::warning(this, tr("Ошибка удаления"), query.lastError().text());
+        return;
+    }
+    reloadBooks();
+    showTemporaryStatus(tr("Книга удалена"), 3000);
 }
 
 void MainWindow::clearForm()

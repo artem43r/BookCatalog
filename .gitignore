@@ -26,3 +26,8 @@ Makefile
 .idea/
 .DS_Store
 Thumbs.db
+
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm

@@ -9,7 +9,7 @@ class QComboBox;
 class QSpinBox;
 class QAction;
 class QAbstractItemModel;
-class QSortFilterProxyModel;
+class CatalogFilter;
 class QTableView;
 
 struct Book
@@ -24,8 +24,10 @@ class MainWindow : public QMainWindow
 
 public:
     explicit MainWindow(QWidget *parent = nullptr);
+    ~MainWindow() override;
 
 protected:
+    void closeEvent(QCloseEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private slots:
@@ -48,11 +50,16 @@ private:
     QTimer m_statusTimer;
 
     void createModel();
-    void storeBook(const Book &book, int row);
+    bool storeBook(const Book &book, int row);
+    bool writeBooks(const QList<Book> &books, int row = -1);
+    void reloadBooks();
+    void applyTheme(bool dark);
+    bool m_dark = false;
     bool appendBooks(const QList<Book> &books);
     Book bookAt(int row) const;
     QAbstractItemModel *m_books = nullptr;
-    QSortFilterProxyModel *m_proxy = nullptr;
+    CatalogFilter *m_proxy = nullptr;
+    QComboBox *m_filterGenre = nullptr;
     QTableView *m_table = nullptr;
     QLineEdit *m_search = nullptr;
     QAction *m_deleteAction = nullptr;
