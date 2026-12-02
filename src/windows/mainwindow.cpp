@@ -13,6 +13,11 @@
 #include <QFormLayout>
 #include <QFont>
 #include <QFile>
+#include <QFileDialog>
+#include <QFutureWatcher>
+#include <QProgressDialog>
+#include <QPromise>
+#include <QtConcurrentRun>
 #include <QGraphicsOpacityEffect>
 #include <QIcon>
 #include <QPropertyAnimation>
@@ -151,6 +156,7 @@ void MainWindow::createMenus()
 {
     QMenu *fileMenu = menuBar()->addMenu(QStringLiteral("Файл"));
     fileMenu->addAction(m_newAction);
+    fileMenu->addAction(tr("Импорт TSV в фоне…"), this, &MainWindow::importText);
     fileMenu->addSeparator();
     fileMenu->addAction(m_exitAction);
 
@@ -360,4 +366,85 @@ void MainWindow::showAbout()
 {
     QMessageBox::about(this, QStringLiteral("О программе"),
         QStringLiteral("Каталог книг\nУчебный сквозной проект на Qt Widgets и C++.\n\nСписок книг с поиском и редактированием."));
+}
+
+namespace {
+struct TextImport
+{
+    QList<Book> books;
+    QString error;
+};
+
+void parseBooks(QPromise<TextImport> &promise, const QString &path)
+{
+    promise.setProgressRange(0, 100);
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        promise.addResult(TextImport{{}, file.errorString()});
+        return;
+    }
+    const qint64 size = qMax<qint64>(1, file.size());
+    TextImport result;
+    int previous = 0;
+    for (int line = 1; !file.atEnd(); ++line) {
+        if (promise.isCanceled())
+            return;
+        const QByteArray bytes = file.readLine();
+        if (file.error() != QFileDevice::NoError) {
+            promise.addResult(TextImport{{}, file.errorString()});
+            return;
+        }
+        const QString text = QString::fromUtf8(bytes).trimmed();
+        if (text.isEmpty())
+            continue;
+        const auto parts = text.split(u'\t');
+        bool validRating = false;
+        const int rating = parts.size() == 4 ? parts[3].toInt(&validRating) : 0;
+        if (parts.size() != 4 || parts[0].trimmed().isEmpty() || parts[1].trimmed().isEmpty()
+            || parts[2].trimmed().isEmpty() || !validRating || rating < 1 || rating > 5) {
+            promise.addResult(TextImport{{}, QObject::tr("Ошибка формата в строке %1").arg(line)});
+            return;
+        }
+        result.books.append({parts[0].trimmed(), parts[1].trimmed(), parts[2].trimmed(), rating});
+        const int progress = int(100.0 * file.pos() / size);
+        if (progress != previous) {
+            promise.setProgressValue(progress);
+            previous = progress;
+        }
+    }
+    promise.setProgressValue(100);
+    promise.addResult(std::move(result));
+}
+}
+
+void MainWindow::importText()
+{
+    const QString path = QFileDialog::getOpenFileName(this, tr("Импорт списка книг"), {},
+                                                     tr("Табличный текст (*.tsv *.txt)"));
+    if (path.isEmpty())
+        return;
+
+    auto *watcher = new QFutureWatcher<TextImport>(this);
+    auto *progress = new QProgressDialog(tr("Чтение списка книг…"), tr("Отмена"), 0, 100, this);
+    progress->setWindowModality(Qt::WindowModal);
+    progress->setAutoClose(false);
+    progress->setAutoReset(false);
+    progress->setMinimumDuration(0);
+    connect(progress, &QProgressDialog::canceled, watcher, &QFutureWatcher<TextImport>::cancel);
+    connect(watcher, &QFutureWatcher<TextImport>::progressValueChanged, progress,
+            &QProgressDialog::setValue);
+    connect(watcher, &QFutureWatcher<TextImport>::finished, this, [this, watcher, progress] {
+        progress->hide();
+        if (!watcher->isCanceled() && watcher->future().resultCount()) {
+            const TextImport result = watcher->result();
+            if (!result.error.isEmpty())
+                QMessageBox::warning(this, tr("Ошибка импорта"), result.error);
+            else if (appendBooks(result.books))
+                showTemporaryStatus(tr("Импортировано книг: %1").arg(result.books.size()), 4500);
+        }
+        progress->deleteLater();
+        watcher->deleteLater();
+    });
+    watcher->setFuture(QtConcurrent::run(parseBooks, path));
+    progress->show();
 }

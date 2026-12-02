@@ -32,6 +32,7 @@ private slots:
     void clearForm();
     void deleteSelected();
     void showSearch();
+    void importText();
     void editBook(int sourceRow = -1);
     void showAbout();
 
