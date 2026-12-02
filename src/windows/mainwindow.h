@@ -8,6 +8,15 @@ class QLineEdit;
 class QComboBox;
 class QSpinBox;
 class QAction;
+class QAbstractItemModel;
+class QSortFilterProxyModel;
+class QTableView;
+
+struct Book
+{
+    QString title, author, genre;
+    int rating = 5;
+};
 
 class MainWindow : public QMainWindow
 {
@@ -18,8 +27,9 @@ public:
 
 private slots:
     void clearForm();
-    void saveBookPlaceholder();
-    void searchPlaceholder();
+    void deleteSelected();
+    void showSearch();
+    void editBook(int sourceRow = -1);
     void showAbout();
 
 private:
@@ -31,10 +41,15 @@ private:
 
     QTimer m_statusTimer;
 
-    QLineEdit *m_titleEdit = nullptr;
-    QLineEdit *m_authorEdit = nullptr;
-    QComboBox *m_genreCombo = nullptr;
-    QSpinBox *m_ratingSpin = nullptr;
+    void createModel();
+    void storeBook(const Book &book, int row);
+    bool appendBooks(const QList<Book> &books);
+    Book bookAt(int row) const;
+    QAbstractItemModel *m_books = nullptr;
+    QSortFilterProxyModel *m_proxy = nullptr;
+    QTableView *m_table = nullptr;
+    QLineEdit *m_search = nullptr;
+    QAction *m_deleteAction = nullptr;
 
     QAction *m_newAction = nullptr;
     QAction *m_clearAction = nullptr;

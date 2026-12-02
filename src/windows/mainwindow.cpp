@@ -1,6 +1,12 @@
 #include "mainwindow.h"
 
 #include <QAction>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QHeaderView>
+#include <QSortFilterProxyModel>
+#include <QStandardItemModel>
+#include <QTableView>
 #include <QComboBox>
 #include <QFormLayout>
 #include <QFont>
@@ -26,6 +32,7 @@ MainWindow::MainWindow(QWidget *parent)
     createActions();
     createMenus();
     createToolBar();
+    createModel();
     createCentralWidget();
 
     m_statusTimer.setSingleShot(true);
@@ -33,21 +40,24 @@ MainWindow::MainWindow(QWidget *parent)
         statusBar()->clearMessage();
     });
 
-    statusBar()->showMessage(QStringLiteral("Готово. Каркас приложения запущен."));
+    statusBar()->showMessage(QStringLiteral("Каталог готов."));
 }
 
 void MainWindow::createActions()
 {
     m_newAction = new QAction(QStringLiteral("Новая книга"), this);
     m_newAction->setShortcut(QKeySequence::New);
-    connect(m_newAction, &QAction::triggered, this, &MainWindow::clearForm);
+    connect(m_newAction, &QAction::triggered, this, [this] { editBook(); });
+    m_deleteAction = new QAction(QStringLiteral("Удалить книгу"), this);
+    m_deleteAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_D));
+    connect(m_deleteAction, &QAction::triggered, this, &MainWindow::deleteSelected);
 
     m_clearAction = new QAction(QStringLiteral("Очистить форму"), this);
     connect(m_clearAction, &QAction::triggered, this, &MainWindow::clearForm);
 
     m_searchAction = new QAction(QStringLiteral("Поиск"), this);
     m_searchAction->setShortcut(QKeySequence::Find);
-    connect(m_searchAction, &QAction::triggered, this, &MainWindow::searchPlaceholder);
+    connect(m_searchAction, &QAction::triggered, this, &MainWindow::showSearch);
 
     m_exitAction = new QAction(QStringLiteral("Выход"), this);
     m_exitAction->setShortcut(QKeySequence::Quit);
@@ -65,6 +75,7 @@ void MainWindow::createMenus()
     fileMenu->addAction(m_exitAction);
 
     QMenu *editMenu = menuBar()->addMenu(QStringLiteral("Правка"));
+    editMenu->addAction(m_deleteAction);
     editMenu->addAction(m_clearAction);
     editMenu->addAction(m_searchAction);
 
@@ -77,7 +88,7 @@ void MainWindow::createToolBar()
     QToolBar *toolBar = addToolBar(QStringLiteral("Основные действия"));
     toolBar->setMovable(false);
     toolBar->addAction(m_newAction);
-    toolBar->addAction(m_clearAction);
+    toolBar->addAction(m_deleteAction);
     toolBar->addAction(m_searchAction);
 }
 
@@ -97,81 +108,143 @@ void MainWindow::createCentralWidget()
     heading->setFont(headingFont);
     rootLayout->addWidget(heading);
 
-    auto *description = new QLabel(
-        QStringLiteral("Стартовый каркас приложения. Сейчас готовится интерфейс; работу с данными добавим следующим этапом."),
-        central);
-    description->setWordWrap(true);
-    rootLayout->addWidget(description);
+    m_search = new QLineEdit(central);
+    m_search->setPlaceholderText(QStringLiteral("Поиск по названию, автору и жанру"));
+    rootLayout->addWidget(m_search);
+    m_proxy = new QSortFilterProxyModel(this);
+    m_proxy->setSourceModel(m_books);
+    m_proxy->setFilterKeyColumn(-1);
+    m_proxy->setFilterCaseSensitivity(Qt::CaseInsensitive);
+    connect(m_search, &QLineEdit::textChanged, m_proxy, &QSortFilterProxyModel::setFilterFixedString);
 
-    auto *formGroup = new QGroupBox(QStringLiteral("Сведения о книге"), central);
-    auto *formLayout = new QFormLayout(formGroup);
-    formLayout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-
-    m_titleEdit = new QLineEdit(formGroup);
-    m_titleEdit->setPlaceholderText(QStringLiteral("Введите название книги"));
-    formLayout->addRow(QStringLiteral("Название:"), m_titleEdit);
-
-    m_authorEdit = new QLineEdit(formGroup);
-    m_authorEdit->setPlaceholderText(QStringLiteral("Введите автора"));
-    formLayout->addRow(QStringLiteral("Автор:"), m_authorEdit);
-
-    m_genreCombo = new QComboBox(formGroup);
-    m_genreCombo->addItems({
-        QStringLiteral("Фантастика"),
-        QStringLiteral("Фэнтези"),
-        QStringLiteral("Роман"),
-        QStringLiteral("Детектив"),
-        QStringLiteral("Научная литература"),
-        QStringLiteral("Другое")
+    m_table = new QTableView(central);
+    m_table->setModel(m_proxy);
+    m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_table->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    connect(m_table, &QTableView::doubleClicked, this, [this](const QModelIndex &index) {
+        editBook(m_proxy->mapToSource(index).row());
     });
-    formLayout->addRow(QStringLiteral("Жанр:"), m_genreCombo);
+    rootLayout->addWidget(m_table, 1);
 
-    m_ratingSpin = new QSpinBox(formGroup);
-    m_ratingSpin->setRange(1, 5);
-    m_ratingSpin->setValue(5);
-    formLayout->addRow(QStringLiteral("Рейтинг (1–5):"), m_ratingSpin);
+    auto *buttons = new QHBoxLayout;
+    auto *add = new QPushButton(QStringLiteral("Добавить"), central);
+    auto *edit = new QPushButton(QStringLiteral("Редактировать"), central);
+    auto *remove = new QPushButton(QStringLiteral("Удалить"), central);
+    connect(add, &QPushButton::clicked, this, [this] { editBook(); });
+    connect(edit, &QPushButton::clicked, this, [this] {
+        const auto current = m_proxy->mapToSource(m_table->currentIndex());
+        if (current.isValid())
+            editBook(current.row());
+    });
+    connect(remove, &QPushButton::clicked, this, &MainWindow::deleteSelected);
+    buttons->addWidget(add);
+    buttons->addWidget(edit);
+    buttons->addWidget(remove);
+    buttons->addStretch();
+    rootLayout->addLayout(buttons);
+}
 
-    rootLayout->addWidget(formGroup);
+void MainWindow::createModel()
+{
+    auto *model = new QStandardItemModel(0, 4, this);
+    model->setHorizontalHeaderLabels({tr("Название"), tr("Автор"), tr("Жанр"), tr("Рейтинг")});
+    m_books = model;
+    appendBooks({
+        {tr("Дюна"), tr("Фрэнк Герберт"), tr("Фантастика"), 5},
+        {tr("Солярис"), tr("Станислав Лем"), tr("Фантастика"), 5},
+        {tr("Хоббит"), tr("Джон Толкин"), tr("Фэнтези"), 5},
+        {tr("Десять негритят"), tr("Агата Кристи"), tr("Детектив"), 4},
+        {tr("Отцы и дети"), tr("Иван Тургенев"), tr("Роман"), 4}
+    });
+}
 
-    auto *buttonLayout = new QHBoxLayout();
-    auto *saveButton = new QPushButton(QStringLiteral("Сохранить книгу"), central);
-    auto *clearButton = new QPushButton(QStringLiteral("Очистить"), central);
-    connect(saveButton, &QPushButton::clicked, this, &MainWindow::saveBookPlaceholder);
-    connect(clearButton, &QPushButton::clicked, this, &MainWindow::clearForm);
-    buttonLayout->addWidget(saveButton);
-    buttonLayout->addWidget(clearButton);
-    buttonLayout->addStretch();
-    rootLayout->addLayout(buttonLayout);
+Book MainWindow::bookAt(int row) const
+{
+    return {m_books->index(row, 0).data().toString(), m_books->index(row, 1).data().toString(),
+            m_books->index(row, 2).data().toString(), m_books->index(row, 3).data().toInt()};
+}
 
-    auto *futureArea = new QLabel(
-        QStringLiteral("Здесь на следующем этапе появится список книг (QTableView и модель данных)."),
-        central);
-    futureArea->setWordWrap(true);
-    futureArea->setMinimumHeight(90);
-    futureArea->setAlignment(Qt::AlignCenter);
-    futureArea->setStyleSheet(QStringLiteral(
-        "QLabel { border: 1px dashed palette(mid); border-radius: 6px; padding: 12px; color: palette(mid); }"));
-    rootLayout->addWidget(futureArea, 1);
+void MainWindow::storeBook(const Book &book, int row)
+{
+    if (row < 0) {
+        appendBooks({book});
+        return;
+    }
+    m_books->setData(m_books->index(row, 0), book.title);
+    m_books->setData(m_books->index(row, 1), book.author);
+    m_books->setData(m_books->index(row, 2), book.genre);
+    m_books->setData(m_books->index(row, 3), book.rating);
+}
+
+bool MainWindow::appendBooks(const QList<Book> &books)
+{
+    auto *model = static_cast<QStandardItemModel *>(m_books);
+    for (const auto &book : books) {
+        auto *rating = new QStandardItem;
+        rating->setData(book.rating, Qt::DisplayRole);
+        model->appendRow({new QStandardItem(book.title), new QStandardItem(book.author),
+                          new QStandardItem(book.genre), rating});
+    }
+    return true;
+}
+
+void MainWindow::editBook(int sourceRow)
+{
+    const Book book = sourceRow < 0 ? Book{} : bookAt(sourceRow);
+    QDialog dialog(this);
+    dialog.setWindowTitle(sourceRow < 0 ? tr("Новая книга") : tr("Редактирование книги"));
+    auto *layout = new QFormLayout(&dialog);
+    layout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    auto *title = new QLineEdit(book.title, &dialog);
+    auto *author = new QLineEdit(book.author, &dialog);
+    auto *genre = new QComboBox(&dialog);
+    genre->setEditable(true);
+    genre->addItems({tr("Фантастика"), tr("Фэнтези"), tr("Роман"), tr("Детектив"), tr("Другое")});
+    if (!book.genre.isEmpty())
+        genre->setCurrentText(book.genre);
+    auto *rating = new QSpinBox(&dialog);
+    rating->setRange(1, 5);
+    rating->setValue(book.rating);
+    layout->addRow(tr("Название"), title);
+    layout->addRow(tr("Автор"), author);
+    layout->addRow(tr("Жанр"), genre);
+    layout->addRow(tr("Рейтинг"), rating);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, &dialog);
+    layout->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+        if (title->text().trimmed().isEmpty() || author->text().trimmed().isEmpty()
+            || genre->currentText().trimmed().isEmpty()) {
+            QMessageBox::warning(&dialog, tr("Проверьте поля"), tr("Укажите название, автора и жанр."));
+            return;
+        }
+        dialog.accept();
+    });
+    if (dialog.exec() == QDialog::Accepted)
+        storeBook({title->text().trimmed(), author->text().trimmed(),
+                   genre->currentText().trimmed(), rating->value()}, sourceRow);
+}
+
+void MainWindow::deleteSelected()
+{
+    const auto index = m_proxy->mapToSource(m_table->currentIndex());
+    if (!index.isValid())
+        return;
+    if (QMessageBox::question(this, tr("Удаление"), tr("Удалить выбранную книгу?")) == QMessageBox::Yes)
+        m_books->removeRow(index.row());
 }
 
 void MainWindow::clearForm()
 {
-    m_titleEdit->clear();
-    m_authorEdit->clear();
-    m_genreCombo->setCurrentIndex(0);
-    m_ratingSpin->setValue(5);
-    m_titleEdit->setFocus();
-    showTemporaryStatus(QStringLiteral("Форма очищена."), 3000);
+    m_search->clear();
 }
 
-void MainWindow::saveBookPlaceholder()
+void MainWindow::showSearch()
 {
-    showTemporaryStatus(QStringLiteral("Это макет интерфейса: добавление книг реализуем на следующем этапе."), 5000);
-}
-
-void MainWindow::searchPlaceholder()
-{
-    showTemporaryStatus(QStringLiteral("Поиск будет подключён после появления списка книг."), 5000);
+    m_search->setFocus();
+    m_search->selectAll();
 }
 
 void MainWindow::showTemporaryStatus(const QString &message, int durationMs)
@@ -183,5 +256,5 @@ void MainWindow::showTemporaryStatus(const QString &message, int durationMs)
 void MainWindow::showAbout()
 {
     QMessageBox::about(this, QStringLiteral("О программе"),
-        QStringLiteral("Каталог книг\nУчебный сквозной проект на Qt Widgets и C++.\n\nТекущий этап: каркас интерфейса."));
+        QStringLiteral("Каталог книг\nУчебный сквозной проект на Qt Widgets и C++.\n\nСписок книг с поиском и редактированием."));
 }
