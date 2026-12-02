@@ -33,6 +33,8 @@ private slots:
     void deleteSelected();
     void showSearch();
     void importText();
+    void importJson();
+    void exportJson();
     void editBook(int sourceRow = -1);
     void showAbout();
 

@@ -14,6 +14,10 @@
 #include <QFont>
 #include <QFile>
 #include <QFileDialog>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
 #include <QFutureWatcher>
 #include <QProgressDialog>
 #include <QPromise>
@@ -157,6 +161,8 @@ void MainWindow::createMenus()
     QMenu *fileMenu = menuBar()->addMenu(QStringLiteral("Файл"));
     fileMenu->addAction(m_newAction);
     fileMenu->addAction(tr("Импорт TSV в фоне…"), this, &MainWindow::importText);
+    fileMenu->addAction(tr("Импорт JSON…"), this, &MainWindow::importJson);
+    fileMenu->addAction(tr("Экспорт JSON…"), this, &MainWindow::exportJson);
     fileMenu->addSeparator();
     fileMenu->addAction(m_exitAction);
 
@@ -447,4 +453,61 @@ void MainWindow::importText()
     });
     watcher->setFuture(QtConcurrent::run(parseBooks, path));
     progress->show();
+}
+
+void MainWindow::exportJson()
+{
+    const QString path = QFileDialog::getSaveFileName(this, tr("Экспорт каталога"), {},
+                                                     tr("JSON (*.json)"));
+    if (path.isEmpty())
+        return;
+    QJsonArray rows;
+    for (int row = 0; row < m_books->rowCount(); ++row) {
+        const Book book = bookAt(row);
+        rows.append(QJsonObject{{"title", book.title}, {"author", book.author},
+                                {"genre", book.genre}, {"rating", book.rating}});
+    }
+    const QByteArray contents = QJsonDocument(QJsonObject{{"version", 1}, {"books", rows}}).toJson();
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(contents) != contents.size() || !file.commit()) {
+        QMessageBox::warning(this, tr("Ошибка экспорта"), file.errorString());
+        return;
+    }
+    showTemporaryStatus(tr("JSON сохранён"), 3000);
+}
+
+void MainWindow::importJson()
+{
+    const QString path = QFileDialog::getOpenFileName(this, tr("Импорт каталога"), {},
+                                                     tr("JSON (*.json)"));
+    if (path.isEmpty())
+        return;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        QMessageBox::warning(this, tr("Ошибка чтения"), file.errorString());
+        return;
+    }
+    QJsonParseError error;
+    const auto document = QJsonDocument::fromJson(file.readAll(), &error);
+    const auto object = document.object();
+    const auto rows = object.value("books");
+    if (error.error != QJsonParseError::NoError || object.value("version").toInt() != 1
+        || !rows.isArray()) {
+        QMessageBox::warning(this, tr("Ошибка формата"), tr("Ожидается JSON каталога версии 1."));
+        return;
+    }
+    QList<Book> books;
+    for (const auto &row : rows.toArray()) {
+        const auto item = row.toObject();
+        const Book book{item.value("title").toString().trimmed(), item.value("author").toString().trimmed(),
+                        item.value("genre").toString().trimmed(), item.value("rating").toInt()};
+        if (book.title.isEmpty() || book.author.isEmpty() || book.genre.isEmpty()
+            || book.rating < 1 || book.rating > 5) {
+            QMessageBox::warning(this, tr("Ошибка формата"), tr("Проверьте книгу №%1.").arg(books.size() + 1));
+            return;
+        }
+        books.append(book);
+    }
+    if (appendBooks(books))
+        showTemporaryStatus(tr("Импортировано книг: %1").arg(books.size()), 4500);
 }
