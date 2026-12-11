@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 #include "catalogsync.h"
+#include "catalogweather.h"
 
 #include <QAction>
 #include <QApplication>
@@ -233,6 +234,7 @@ void MainWindow::createMenus()
     editMenu->addAction(m_clearAction);
     editMenu->addAction(m_searchAction);
 
+    menuBar()->addMenu(tr("Сервис"))->addAction(tr("Погода…"), this, [this] { openWeather(this); });
     QMenu *helpMenu = menuBar()->addMenu(QStringLiteral("Справка"));
     helpMenu->addAction(m_aboutAction);
     auto *theme = menuBar()->addMenu(tr("Вид"))->addAction(tr("Тёмная тема"));
