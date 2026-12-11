@@ -2,6 +2,7 @@
 #include "catalogsync.h"
 #include "catalogweather.h"
 #include "cataloglog.h"
+#include "catalogplatform.h"
 #include <QDebug>
 #include <QUrl>
 #include <QDesktopServices>
@@ -234,7 +235,7 @@ void MainWindow::createMenus()
     fileMenu->addAction(m_newAction);
     fileMenu->addAction(tr("Импорт TSV в фоне…"), this, &MainWindow::importText);
     fileMenu->addAction(tr("Импорт JSON…"), this, &MainWindow::importJson);
-    fileMenu->addAction(tr("Экспорт JSON…"), this, &MainWindow::exportJson);
+    fileMenu->addAction(tr("Экспорт JSON…"), QKeySequence::Save, this, &MainWindow::exportJson);
     fileMenu->addAction(tr("Импорт CSV…"), this, &MainWindow::importCsv);
     fileMenu->addAction(tr("Экспорт CSV…"), this, &MainWindow::exportCsv);
     fileMenu->addAction(tr("Синхронизация по UDP…"), this, [this] {
@@ -256,6 +257,7 @@ void MainWindow::createMenus()
         if(!QDesktopServices::openUrl(QUrl::fromLocalFile(catalogLogPath())))
             QMessageBox::information(this,tr("Журнал"),QDir::toNativeSeparators(catalogLogPath()));
     });
+    setupCatalogPlatform(this,service);
     QMenu *helpMenu = menuBar()->addMenu(QStringLiteral("Справка"));
     helpMenu->addAction(m_aboutAction);
     auto *theme = menuBar()->addMenu(tr("Вид"))->addAction(tr("Тёмная тема"));

@@ -11,10 +11,16 @@ qt_add_executable(BookCatalog WIN32
     src/windows/mainwindow.cpp src/windows/mainwindow.h
     src/windows/catalogsync.cpp src/windows/catalogsync.h
     src/windows/catalogweather.cpp src/windows/catalogweather.h
-    src/windows/cataloglog.cpp src/windows/cataloglog.h)
+    src/windows/cataloglog.cpp src/windows/cataloglog.h
+    src/windows/catalogplatform.cpp src/windows/catalogplatform.h)
 target_include_directories(BookCatalog PRIVATE src/windows)
 target_compile_definitions(BookCatalog PRIVATE QT_MESSAGELOGCONTEXT)
 target_link_libraries(BookCatalog PRIVATE Qt6::Widgets Qt6::Concurrent Qt6::Sql Qt6::Network)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(Qt6 REQUIRED COMPONENTS DBus)
+    target_link_libraries(BookCatalog PRIVATE Qt6::DBus)
+endif()
 
 qt_add_resources(BookCatalog catalog PREFIX "/" BASE resources
     FILES resources/book.png resources/dark.qss)
