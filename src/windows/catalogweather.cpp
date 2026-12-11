@@ -58,7 +58,7 @@ void openWeather(QWidget *parent)
             const auto at=QDateTime::fromString(o.value("savedAt").toString(),Qt::ISODate);
             if(o.value("city").toString().compare(search,Qt::CaseInsensitive)==0 && !w.isEmpty() && at.isValid()) {
                 const auto age=qMax<qint64>(0,at.secsTo(QDateTime::currentDateTimeUtc()));
-                status.setText(QObject::tr("%1\nКэш, возраст %2 мин: %3").arg(error).arg(age/60).arg(w));
+                status.setText(QObject::tr("%1\n%2, возраст %3 мин: %4").arg(error, age > 3600 ? QObject::tr("Просроченный кэш") : QObject::tr("Кэш")).arg(age/60).arg(w));
                 return;
             }
         }
@@ -86,6 +86,16 @@ void openWeather(QWidget *parent)
     QObject::connect(&get,&QPushButton::clicked,&d,[&] {
         const auto search=city.text().trimmed();
         if(search.isEmpty()) { status.setText(QObject::tr("Введите город.")); return; }
+        QFile f(cache);
+        if(f.open(QIODevice::ReadOnly)) {
+            const auto o=QJsonDocument::fromJson(f.readAll()).object();
+            const auto at=QDateTime::fromString(o.value("savedAt").toString(),Qt::ISODate);
+            const auto age=at.secsTo(QDateTime::currentDateTimeUtc());
+            const auto w=weatherText(o.value("data").toObject());
+            if(o.value("city").toString().compare(search,Qt::CaseInsensitive)==0 && at.isValid() && age>=0 && age<=3600 && !w.isEmpty()) {
+                status.setText(QObject::tr("Кэш, возраст %1 мин: %2").arg(age/60).arg(w)); return;
+            }
+        }
         get.setEnabled(false);
         status.setText(QObject::tr("Ищем координаты города…"));
         QUrl geo(QStringLiteral("https://geocoding-api.open-meteo.com/v1/search"));

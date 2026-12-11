@@ -221,6 +221,8 @@ void MainWindow::createMenus()
     fileMenu->addAction(tr("Импорт TSV в фоне…"), this, &MainWindow::importText);
     fileMenu->addAction(tr("Импорт JSON…"), this, &MainWindow::importJson);
     fileMenu->addAction(tr("Экспорт JSON…"), this, &MainWindow::exportJson);
+    fileMenu->addAction(tr("Импорт CSV…"), this, &MainWindow::importCsv);
+    fileMenu->addAction(tr("Экспорт CSV…"), this, &MainWindow::exportCsv);
     fileMenu->addAction(tr("Синхронизация по UDP…"), this, [this] {
         QList<Book> books;
         for (int i=0; i<m_books->rowCount(); ++i) books.append(bookAt(i));
@@ -683,3 +685,85 @@ void MainWindow::importJson()
     if (appendBooks(books))
         showTemporaryStatus(tr("Импортировано книг: %1").arg(books.size()), 4500);
 }
+
+// CSV с двойными кавычками: запятые внутри поля не разделяют колонки.
+namespace {
+QString csvCell(QString value)
+{
+    value.replace(u'"', QStringLiteral("\"\""));
+    return u'"' + value + u'"';
+}
+
+bool readCsv(const QString &source, QList<QStringList> &rows)
+{
+    QString field;
+    QStringList row;
+    enum State { Start, Bare, Quote, Closed } state=Start;
+    for(qsizetype i=0;i<source.size();++i) {
+        const auto c=source[i];
+        if(state==Quote) {
+            if(c==u'"') {
+                if(i+1<source.size() && source[i+1]==u'"') { field+=u'"'; ++i; }
+                else state=Closed;
+            } else field+=c;
+            continue;
+        }
+        if(c==u',' || c==u'\r' || c==u'\n') {
+            row.append(field); field.clear(); state=Start;
+            if(c!=u',') {
+                if(c==u'\r' && i+1<source.size() && source[i+1]==u'\n') ++i;
+                rows.append(row); row.clear();
+            }
+            continue;
+        }
+        if(c==u'"' && state==Start) { state=Quote; continue; }
+        if(c==u'"' || state==Closed) return false;
+        field+=c; state=Bare;
+    }
+    if(state==Quote) return false;
+    if(state!=Start || !row.isEmpty()) { row.append(field); rows.append(row); }
+    return true;
+}
+}
+
+void MainWindow::exportCsv()
+{
+    const auto path=QFileDialog::getSaveFileName(this,tr("Экспорт каталога"),{},tr("CSV (*.csv)"));
+    if(path.isEmpty()) return;
+    QByteArray bytes("title,author,genre,rating\r\n");
+    for(int i=0;i<m_books->rowCount();++i) {
+        const auto b=bookAt(i);
+        bytes+=(QStringList{csvCell(b.title),csvCell(b.author),csvCell(b.genre),QString::number(b.rating)}.join(u',')+QStringLiteral("\r\n")).toUtf8();
+    }
+    QSaveFile f(path);
+    if(!f.open(QIODevice::WriteOnly) || f.write(bytes)!=bytes.size() || !f.commit()) {
+        QMessageBox::warning(this,tr("Ошибка экспорта"),f.errorString()); return;
+    }
+    showTemporaryStatus(tr("CSV сохранён"),3000);
+}
+
+void MainWindow::importCsv()
+{
+    const auto path=QFileDialog::getOpenFileName(this,tr("Импорт каталога"),{},tr("CSV (*.csv)"));
+    if(path.isEmpty()) return;
+    QFile f(path);
+    if(!f.open(QIODevice::ReadOnly)) { QMessageBox::warning(this,tr("Ошибка чтения"),f.errorString()); return; }
+    QString text=QString::fromUtf8(f.readAll());
+    if(text.startsWith(QChar(0xFEFF))) text.remove(0,1);
+    QList<QStringList> rows;
+    if(!readCsv(text,rows) || rows.isEmpty() || rows[0]!=QStringList{"title","author","genre","rating"}) {
+        QMessageBox::warning(this,tr("Ошибка формата"),tr("Ожидается CSV с заголовком title,author,genre,rating.")); return;
+    }
+    QList<Book> books;
+    for(qsizetype i=1;i<rows.size();++i) {
+        const auto &r=rows[i];
+        bool ok=false;
+        const int rating=r.size()==4 ? r[3].toInt(&ok) : 0;
+        if(!ok || rating<1 || rating>5 || r[0].trimmed().isEmpty() || r[1].trimmed().isEmpty() || r[2].trimmed().isEmpty()) {
+            QMessageBox::warning(this,tr("Ошибка формата"),tr("Проверьте запись №%1. Каталог не изменён.").arg(i)); return;
+        }
+        books.append({r[0].trimmed(),r[1].trimmed(),r[2].trimmed(),rating});
+    }
+    if(appendBooks(books)) showTemporaryStatus(tr("Импортировано книг: %1").arg(books.size()),4500);
+}
+

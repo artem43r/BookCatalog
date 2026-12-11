@@ -37,6 +37,8 @@ private slots:
     void importText();
     void importJson();
     void exportJson();
+    void importCsv();
+    void exportCsv();
     void editBook(int sourceRow = -1);
     void showAbout();
 
