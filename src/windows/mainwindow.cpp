@@ -1,6 +1,11 @@
 #include "mainwindow.h"
 #include "catalogsync.h"
 #include "catalogweather.h"
+#include "cataloglog.h"
+#include <QDebug>
+#include <QUrl>
+#include <QDesktopServices>
+#include <QRegularExpressionValidator>
 
 #include <QAction>
 #include <QApplication>
@@ -51,6 +56,15 @@
 #include <QToolBar>
 #include <QVBoxLayout>
 #include <QWidget>
+
+namespace {
+QRegularExpression bookText() { return QRegularExpression(QStringLiteral(R"([^\r\n\x00]*[^\s\x00][^\r\n\x00]*)")); }
+bool validBook(const Book &b) {
+    const auto re=bookText();
+    const auto full=QRegularExpression(QRegularExpression::anchoredPattern(re.pattern()));
+    return full.match(b.title).hasMatch() && full.match(b.author).hasMatch() && full.match(b.genre).hasMatch() && b.rating>=1 && b.rating<=5;
+}
+}
 
 class CatalogFilter : public QSortFilterProxyModel
 {
@@ -236,7 +250,12 @@ void MainWindow::createMenus()
     editMenu->addAction(m_clearAction);
     editMenu->addAction(m_searchAction);
 
-    menuBar()->addMenu(tr("Сервис"))->addAction(tr("Погода…"), this, [this] { openWeather(this); });
+    auto *service=menuBar()->addMenu(tr("Сервис"));
+    service->addAction(tr("Погода…"), this, [this] { openWeather(this); });
+    service->addAction(tr("Открыть журнал…"), this, [this] {
+        if(!QDesktopServices::openUrl(QUrl::fromLocalFile(catalogLogPath())))
+            QMessageBox::information(this,tr("Журнал"),QDir::toNativeSeparators(catalogLogPath()));
+    });
     QMenu *helpMenu = menuBar()->addMenu(QStringLiteral("Справка"));
     helpMenu->addAction(m_aboutAction);
     auto *theme = menuBar()->addMenu(tr("Вид"))->addAction(tr("Тёмная тема"));
@@ -360,6 +379,7 @@ void MainWindow::createModel()
     auto *model = new QSqlTableModel(this, db);
     m_books = model;
     if (!ready) {
+        qCritical("Не удалось открыть хранилище SQLite");
         const QString detail = opened ? schema.lastError().text() : db.lastError().text();
         QMessageBox::critical(this, tr("Хранилище недоступно"),
                               tr("Не удалось открыть базу каталога. %1").arg(detail));
@@ -371,6 +391,7 @@ void MainWindow::createModel()
     model->setHeaderData(2, Qt::Horizontal, tr("Жанр"));
     model->setHeaderData(3, Qt::Horizontal, tr("Рейтинг"));
     reloadBooks();
+    qInfo("База каталога открыта");
     if (firstUse)
     appendBooks({
             {tr("Дюна"), tr("Фрэнк Герберт"), tr("Фантастика"), 5},
@@ -412,8 +433,17 @@ bool MainWindow::writeBooks(const QList<Book> &books, int row)
 {
     if (books.isEmpty())
         return true;
+    Q_ASSERT(m_books);
+    for (const auto &book : books) {
+        if (!validBook(book)) {
+            qWarning("Проверка полей книги не пройдена");
+            QMessageBox::warning(this,tr("Проверьте поля"),tr("Нужны название, автор и жанр в одну строку, рейтинг от 1 до 5."));
+            return false;
+        }
+    }
     auto db = static_cast<QSqlTableModel *>(m_books)->database();
     if (!db.transaction()) {
+        qWarning() << "Ошибка транзакции:" << db.lastError().text();
         QMessageBox::warning(this, tr("Ошибка записи"), db.lastError().text());
         return false;
     }
@@ -437,6 +467,7 @@ bool MainWindow::writeBooks(const QList<Book> &books, int row)
             write.bindValue(4, m_books->index(row, 4).data());
         if (!write.exec()) {
             db.rollback();
+            qWarning() << "Ошибка сохранения:" << write.lastError().text();
             QMessageBox::warning(this, tr("Ошибка сохранения"), write.lastError().text());
             return false;
         }
@@ -449,6 +480,7 @@ bool MainWindow::writeBooks(const QList<Book> &books, int row)
         return false;
     }
     reloadBooks();
+    qInfo() << "Сохранены книги:" << books.size();
     return true;
 }
 
@@ -466,6 +498,8 @@ void MainWindow::editBook(int sourceRow)
     genre->addItems({tr("Фантастика"), tr("Фэнтези"), tr("Роман"), tr("Детектив"), tr("Другое")});
     if (!book.genre.isEmpty())
         genre->setCurrentText(book.genre);
+    for (auto *input : {title, author, genre->lineEdit()})
+        input->setValidator(new QRegularExpressionValidator(bookText(),input));
     auto *rating = new QSpinBox(&dialog);
     rating->setRange(1, 5);
     rating->setValue(book.rating);
@@ -477,8 +511,8 @@ void MainWindow::editBook(int sourceRow)
     layout->addRow(buttons);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
-        if (title->text().trimmed().isEmpty() || author->text().trimmed().isEmpty()
-            || genre->currentText().trimmed().isEmpty()) {
+        if (!validBook({title->text().trimmed(), author->text().trimmed(), genre->currentText().trimmed(), rating->value()})) {
+            qWarning("Неверные поля в форме книги");
             QMessageBox::warning(&dialog, tr("Проверьте поля"), tr("Укажите название, автора и жанр."));
             return;
         }
@@ -510,10 +544,12 @@ void MainWindow::deleteSelected()
     query.prepare(QStringLiteral("DELETE FROM books WHERE id = ?"));
     query.addBindValue(id);
     if (!query.exec()) {
+        qWarning() << "Ошибка удаления:" << query.lastError().text();
         QMessageBox::warning(this, tr("Ошибка удаления"), query.lastError().text());
         return;
     }
     reloadBooks();
+    qInfo() << "Книга удалена, ID:" << id;
     showTemporaryStatus(tr("Книга удалена"), 3000);
 }
 

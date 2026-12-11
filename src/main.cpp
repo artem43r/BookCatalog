@@ -1,5 +1,7 @@
 #include <QApplication>
 #include "mainwindow.h"
+#include "cataloglog.h"
+#include <QDebug>
 
 int main(int argc, char *argv[])
 {
@@ -7,6 +9,8 @@ int main(int argc, char *argv[])
     QCoreApplication::setOrganizationName(QStringLiteral("QtLabs"));
     QCoreApplication::setApplicationName(QStringLiteral("BookCatalog"));
 
+    installCatalogLog();
+    qInfo("Открытие BookCatalog");
     MainWindow window;
     window.show();
 
