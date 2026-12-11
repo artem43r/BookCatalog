@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "catalogsync.h"
 
 #include <QAction>
 #include <QApplication>
@@ -219,6 +220,11 @@ void MainWindow::createMenus()
     fileMenu->addAction(tr("Импорт TSV в фоне…"), this, &MainWindow::importText);
     fileMenu->addAction(tr("Импорт JSON…"), this, &MainWindow::importJson);
     fileMenu->addAction(tr("Экспорт JSON…"), this, &MainWindow::exportJson);
+    fileMenu->addAction(tr("Синхронизация по UDP…"), this, [this] {
+        QList<Book> books;
+        for (int i=0; i<m_books->rowCount(); ++i) books.append(bookAt(i));
+        syncCatalog(this, books, [this](const QList<Book> &incoming) { return appendBooks(incoming); });
+    });
     fileMenu->addSeparator();
     fileMenu->addAction(m_exitAction);
 
