@@ -16,3 +16,4 @@
 
 - [Windows: совпадения по автору George Orwell](BookCatalog-LR18-Windows-OpenLibrary-results.png). В отрисованной Qt-форме показан реальный ответ Open Library: из восьми строк вручную выбрана *Animal Farm*.
 - [Windows: выбранная книга в форме](BookCatalog-LR18-Windows-OpenLibrary-form.png). Название и автор перенесены в поля после нажатия «Подставить», книга ещё не сохранена. Оба снимка сделаны в изолированном Windows-прогоне Qt `offscreen`.
+- [Ubuntu: запрос по названию Dune](BookCatalog-LR18-Ubuntu-OpenLibrary-title.png) и [запрос по автору Jane Austen](BookCatalog-LR18-Ubuntu-OpenLibrary-author.png). Формы отрисованы Qt 6.4.2 через `offscreen`: видно ввод одного поля при пустом втором. Это не снимки видимого окна WSLg и не результаты HTTPS-запроса.

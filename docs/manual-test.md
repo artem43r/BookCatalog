@@ -58,4 +58,4 @@ CTest запускает `BookCatalogTests` с `QT_QPA_PLATFORM=offscreen`. В [
 
 - **Windows x64, Qt 6.12.0 MinGW:** Release, CTest `3/3` (`BookCatalogTests`, `BookLookupTests`, `BookLookupUiTests`).
 - **Живой запрос из формы на Windows:** Open Library вернула 8 результатов для названия, 8 для автора и 6 при заполнении обоих полей. По запросу `George Orwell` выбрана *Animal Farm*; подтверждены перенос полей без автосохранения и работа ISBN. [Скриншоты выбора и формы](screenshots/README.md#поиск-по-названию-и-автору-ec01ddf).
-- **Linux:** проверка сборки, CTest и `offscreen`, указанная выше, относится к предыдущему коммиту `20f64a8`. Она не подтверждает новый текстовый поиск под Linux.
+- **Linux x86-64, Ubuntu 24.04.5 / Qt 6.4.2 (облачная среда):** Release, CTest `3/3` (4,63 с). [Переносимый пакет](developer-guide.md#переносимый-пакет-linux) запустился через `start.sh` с `QT_QPA_PLATFORM=offscreen`, загрузил Qt и SQLite из архива и создал пять стартовых записей в отдельной базе. Снимки показывают поля названия и автора. Видимое окно WSLg и живой HTTPS-запрос из Linux-формы не проверены.

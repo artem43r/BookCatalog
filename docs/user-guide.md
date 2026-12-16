@@ -4,7 +4,7 @@ BookCatalog — настольный каталог личной библиот�
 
 ## Запуск
 
-Если приложение уже собрано и установлено в папку `dist`, в Windows откройте `dist/bin/BookCatalog.exe`, в Linux — `dist/bin/BookCatalog`. Для запуска из исходников откройте `CMakeLists.txt` в Qt Creator, выберите Desktop Kit с Qt 6.4 или новее и нажмите **Run**. Команды сборки приведены в [README](../README.md).
+Если приложение уже собрано и установлено в папку `dist`, в Windows откройте `dist/bin/BookCatalog.exe`, в Linux — `dist/bin/BookCatalog`. Для запуска из исходников откройте `CMakeLists.txt` в Qt Creator, выберите Desktop Kit с Qt 6.4 или новее и нажмите **Run**. Команды сборки приведены в [README](../README.md). Если у вас готовый архив `BookCatalog-LR18-Search-Linux-portable-x86_64.tar.gz`, [распакуйте его и запустите `./start.sh`](developer-guide.md#переносимый-пакет-linux).
 
 При первом запуске с новой базой приложение добавляет пять примеров. На главном экране находятся строка поиска, фильтр жанра, таблица книг и диаграмма «Книги по жанрам».
 

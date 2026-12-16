@@ -27,7 +27,7 @@ ctest --test-dir build-release --output-on-failure
 cmake --install build-release --prefix "<абсолютный путь к dist>"
 ```
 
-Запуск после установки: `dist/bin/BookCatalog.exe` (Windows) или `dist/bin/BookCatalog` (Linux). На Windows установка развёртывает библиотеки Qt и плагины штатным скриптом Qt. На Linux нужны библиотеки и плагины Qt из целевой системы.
+Запуск после установки: `dist/bin/BookCatalog.exe` (Windows) или `dist/bin/BookCatalog` (Linux). На Windows установка развёртывает библиотеки Qt и плагины штатным скриптом Qt. Для этой установки из исходников на Linux нужны системные библиотеки и плагины Qt. [Переносимый пакет Linux](docs/developer-guide.md#переносимый-пакет-linux) запускается отдельно через `./start.sh` и уже содержит библиотеки Qt и драйвер SQLite.
 
 Тесты зарегистрированы в CTest как `BookCatalogTests`, `BookLookupTests` и `BookLookupUiTests`. Для сборки только приложения без Qt Test задайте `-DBUILD_TESTING=OFF` при конфигурации. [Подробности сборки и проверок](docs/developer-guide.md).
 
