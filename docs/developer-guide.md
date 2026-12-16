@@ -33,13 +33,13 @@ cmake --build build-release
 
 ## Тестирование
 
-При `BUILD_TESTING=ON` (по умолчанию) CMake подключает Qt Test и регистрирует `BookCatalogTests` и `BookLookupTests` в CTest. После сборки выполните:
+При `BUILD_TESTING=ON` (по умолчанию) CMake подключает Qt Test и регистрирует `BookCatalogTests`, `BookLookupTests` и `BookLookupUiTests` в CTest. После сборки выполните:
 
 ```sh
 ctest --test-dir build-release --output-on-failure
 ```
 
-`BookCatalogTests` запускается с `QT_QPA_PLATFORM=offscreen`; `BookLookupTests` проверяет ISBN и заготовленные JSON-ответы без GUI и сети. Охват тестов, ручные сценарии и результаты сведены в [плане проверок](manual-test.md). Для сборки только приложения или дистрибутива, без Qt Test, добавьте `-DBUILD_TESTING=OFF` на шаге конфигурации. Это отключает автоматические тесты; такая сборка не заменяет проверку с тестами.
+`BookCatalogTests` и `BookLookupUiTests` запускаются с `QT_QPA_PLATFORM=offscreen`. `BookLookupTests` проверяет обработку запросов и JSON без GUI. `BookLookupUiTests` работает с подменённым сетевым ответом и проверяет выбор результата в форме без доступа к Open Library. Охват тестов, ручные сценарии и результаты сведены в [плане проверок](manual-test.md). Для сборки только приложения или дистрибутива, без Qt Test, добавьте `-DBUILD_TESTING=OFF` на шаге конфигурации. Это отключает автоматические тесты; такая сборка не заменяет проверку с тестами.
 
 Основные пользовательские операции и сценарий демонстрации описаны в [руководстве пользователя](user-guide.md). Не проверяйте повреждённые импорты и первичную инициализацию на рабочей копии каталога: используйте отдельный профиль или тестовую среду. Обычный запуск приложения читает и при необходимости создаёт основной файл `catalog.sqlite`.
 
@@ -61,9 +61,10 @@ cmake --install build-release --prefix "<абсолютный путь к dist>"
 | [`src/windows/bookvalidation.h`](../src/windows/bookvalidation.h) | `Book` и общая проверка обязательных полей и диапазона рейтинга. |
 | [`tests/tst_bookcatalog.cpp`](../tests/tst_bookcatalog.cpp) | Qt Test: проверка полей, виджетов и SQLite во временной базе. |
 | [`src/windows/catalogsync.cpp`](../src/windows/catalogsync.cpp) | Диалог и обмен небольшими снимками каталога по UDP. |
-| [`src/windows/catalogbooklookup.cpp`](../src/windows/catalogbooklookup.cpp) | Нормализация и проверка ISBN, разбор ответа [Open Library Search API](https://openlibrary.org/dev/docs/api/search). |
-| [`src/windows/catalogbooklookupui.cpp`](../src/windows/catalogbooklookupui.cpp) | Поле ISBN в новой книге, асинхронный HTTPS, 8-секундный тайм-аут, кэш в памяти и подстановка в форму. |
-| [`tests/tst_booklookup.cpp`](../tests/tst_booklookup.cpp) | Проверки ISBN и разбора ответа Open Library без сети. |
+| [`src/windows/catalogbooklookup.cpp`](../src/windows/catalogbooklookup.cpp) | Проверка запросов и разбор ответа [Open Library Search API](https://openlibrary.org/dev/docs/api/search). |
+| [`src/windows/catalogbooklookupui.cpp`](../src/windows/catalogbooklookupui.cpp) | Режимы поиска, показ результата, асинхронный HTTPS и подстановка выбранных данных в форму. |
+| [`tests/tst_booklookup.cpp`](../tests/tst_booklookup.cpp) | Проверки ввода, ISBN и разбора ответов Open Library без сети. |
+| [`tests/tst_booklookupui.cpp`](../tests/tst_booklookupui.cpp) | Qt Test: проверка формы, выбора и отмены на локальных ответах. |
 | [`src/windows/cataloglog.cpp`](../src/windows/cataloglog.cpp) | Форматирование записей Qt, файл UTF-8 `log.txt`; при недоступном файле — вывод в `stderr`. |
 | [`src/windows/catalogplatform.cpp`](../src/windows/catalogplatform.cpp) | Системные пути, Windows-трей, Linux D-Bus и запасной вывод уведомлений. |
 | [`resources/`](../resources/) | Иконка и QSS. Текущая сборка включает их через `qt_add_resources()` в CMake. |
@@ -77,5 +78,5 @@ cmake --install build-release --prefix "<абсолютный путь к dist>"
 - CMake не находит Qt: проверьте `CMAKE_PREFIX_PATH` и выберите чистую папку сборки при смене комплекта.
 - SQLite не открывается: проверьте наличие `QSQLITE` и права записи по пути **Сервис → Пути данных**. Для диагностики загрузки плагинов можно задать `QT_DEBUG_PLUGINS=1` перед запуском. Приложение пишет сообщения в **Сервис → Открыть журнал**.
 - Linux не показывает уведомление: проверьте D-Bus пользовательского сеанса и службу уведомлений. При недоступной службе код выводит сообщение в строку состояния и `log.txt`.
-- ISBN не находится: проверьте номер и сетевое соединение. При недоступном API форму можно заполнить вручную; SQLite и локальный поиск от внешнего сервиса не зависят.
+- Поиск Open Library не находит книгу: проверьте режим, текст запроса и сетевое соединение. При недоступном API форму можно заполнить вручную; SQLite и локальный поиск от внешнего сервиса не зависят.
 - UDP не принимает снимки: проверьте два разных локальных порта при запуске на одном компьютере, адрес IPv4 получателя, запуск приёма в обоих окнах и лимит 1200 байт. Используйте только доверенную локальную сеть.
