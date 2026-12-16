@@ -11,7 +11,7 @@
 3. [Архитектура и данные](docs/architecture.md): Mermaid-диаграммы, SQLite и форматы обмена.
 4. [История разработки](docs/history.md): этапы и ссылки на фактические коммиты ветки `lab-stages`.
 5. [План проверок](docs/manual-test.md): автоматические и ручные проверки на Windows и Linux.
-6. [Скриншоты Windows и Linux](docs/screenshots/README.md): главное окно и поиск на обеих системах.
+6. [Скриншоты Windows и Linux](docs/screenshots/README.md): главное окно, поиск и форма ISBN; среда съёмки указана для каждого снимка.
 7. [Порядок защиты](docs/defense.md): что открыть и показать за пять минут.
 
 ## Быстрый старт

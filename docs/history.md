@@ -1,6 +1,6 @@
 # История BookCatalog
 
-Ниже приведены этапы ветки `lab-stages` до внедрения поиска по ISBN (`052be56`) включительно. Даты и названия взяты из Git. На исходной точке `2fb1d4a` было 23 коммита, без тегов. Подготовительные коммиты не имеют номера «ЛР1».
+Ниже приведены этапы ветки `lab-stages` до исправления клавиши Enter в форме ISBN (`20f64a8`) включительно. Даты и названия взяты из Git. На исходной точке `2fb1d4a` было 23 коммита, без тегов. Подготовительные коммиты не имеют номера «ЛР1».
 
 ## Подготовительный этап
 
@@ -45,6 +45,8 @@
 | 2026-12-17 | `2875c27dbac836b6d73ce9944a81e149ead8ef2a` | Lab 18: document BookCatalog and cross-platform verification |
 | 2026-12-17 | `7996ac892649222f4da54a145bcf2da3681a70d0` | Link Windows and Linux screenshots from README |
 | 2026-12-17 | `052be56d9bab8503705ed65794ef3c86ad6ed0b9` | Lab 18: replace weather with ISBN book lookup |
+| 2026-12-17 | `ab9cbd1c17507e3e716a5e53c6a6ecc515553aed` | Lab 18: document ISBN lookup and defense |
+| 2026-12-17 | `20f64a822288d335c600da798c9ff0e61ebf00ec` | Lab 18: keep ISBN Enter separate from Save |
 
 Команда для получения истории из Git:
 
