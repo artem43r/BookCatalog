@@ -9,7 +9,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(catalog_sources
     src/windows/mainwindow.cpp src/windows/mainwindow.h
     src/windows/catalogsync.cpp src/windows/catalogsync.h
-    src/windows/catalogweather.cpp src/windows/catalogweather.h
+    src/windows/catalogbooklookup.cpp src/windows/catalogbooklookup.h
+    src/windows/catalogbooklookupui.cpp src/windows/catalogbooklookupui.h
     src/windows/cataloglog.cpp src/windows/cataloglog.h
     src/windows/catalogplatform.cpp src/windows/catalogplatform.h)
 
@@ -41,6 +42,13 @@ if(BUILD_TESTING)
     set_tests_properties(BookCatalogTests PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
         TIMEOUT 60)
+
+    qt_add_executable(BookLookupTests tests/tst_booklookup.cpp
+        src/windows/catalogbooklookup.cpp src/windows/catalogbooklookup.h)
+    target_include_directories(BookLookupTests PRIVATE src/windows)
+    target_link_libraries(BookLookupTests PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME BookLookupTests COMMAND BookLookupTests)
+    set_tests_properties(BookLookupTests PROPERTIES TIMEOUT 30)
 endif()
 
 install(TARGETS BookCatalog RUNTIME DESTINATION bin)

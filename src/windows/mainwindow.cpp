@@ -1,6 +1,6 @@
 #include "mainwindow.h"
 #include "catalogsync.h"
-#include "catalogweather.h"
+#include "catalogbooklookupui.h"
 #include "cataloglog.h"
 #include "catalogplatform.h"
 #include <QDebug>
@@ -246,7 +246,8 @@ void MainWindow::createMenus()
     editMenu->addAction(m_searchAction);
 
     auto *service=menuBar()->addMenu(tr("Сервис"));
-    service->addAction(tr("Погода…"), this, [this] { openWeather(this); });
+    auto *bookLookup = service->addAction(tr("Найти книгу по ISBN…"), this, [this] { editBook(-1, true); });
+    bookLookup->setObjectName(QStringLiteral("bookLookupAction"));
     service->addAction(tr("Открыть журнал…"), this, [this] {
         if(!QDesktopServices::openUrl(QUrl::fromLocalFile(catalogLogPath())))
             QMessageBox::information(this,tr("Журнал"),QDir::toNativeSeparators(catalogLogPath()));
@@ -494,7 +495,7 @@ bool MainWindow::writeBooks(const QList<Book> &books, std::optional<qint64> book
     return true;
 }
 
-void MainWindow::editBook(int sourceRow)
+void MainWindow::editBook(int sourceRow, bool focusIsbn)
 {
     std::optional<qint64> bookId;
     if (sourceRow >= 0) {
@@ -529,6 +530,8 @@ void MainWindow::editBook(int sourceRow)
     layout->addRow(tr("Автор"), author);
     layout->addRow(tr("Жанр"), genre);
     layout->addRow(tr("Рейтинг"), rating);
+    if (sourceRow < 0)
+        addBookLookupFields(&dialog, layout, title, author, focusIsbn);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, &dialog);
     layout->addRow(buttons);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
