@@ -1,0 +1,288 @@
+#include "mainwindow.h"
+
+#include <QAction>
+#include <QApplication>
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFile>
+#include <QFileDialog>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QSettings>
+#include <QSpinBox>
+#include <QSqlDatabase>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QTableView>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QTimer>
+
+namespace {
+bool fillBookDialog(MainWindow &window, const Book &book, QAction *add,
+                    QTableView *table = nullptr, const QModelIndex &editIndex = {},
+                    QString *warning = nullptr)
+{
+    bool handled = false;
+    QTimer::singleShot(0, &window, [&] {
+        auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        if (!dialog)
+            return;
+        auto *title = dialog->findChild<QLineEdit *>(QStringLiteral("bookTitle"));
+        auto *author = dialog->findChild<QLineEdit *>(QStringLiteral("bookAuthor"));
+        auto *genre = dialog->findChild<QComboBox *>(QStringLiteral("bookGenre"));
+        auto *rating = dialog->findChild<QSpinBox *>(QStringLiteral("bookRating"));
+        auto *buttons = dialog->findChild<QDialogButtonBox *>();
+        if (!title || !author || !genre || !rating || !buttons
+            || !buttons->button(QDialogButtonBox::Save)) {
+            dialog->reject();
+            return;
+        }
+        title->setText(book.title);
+        author->setText(book.author);
+        genre->setEditText(book.genre);
+        rating->setValue(book.rating);
+        handled = true;
+        if (warning) {
+            QTimer::singleShot(0, &window, [warning] {
+                if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+                    *warning = box->text();
+                    box->accept();
+                }
+            });
+        }
+        buttons->button(QDialogButtonBox::Save)->click();
+    });
+    if (add)
+        add->trigger();
+    else if (!QMetaObject::invokeMethod(table, "doubleClicked", Qt::DirectConnection,
+                                        Q_ARG(QModelIndex, editIndex)))
+        return false;
+    return handled;
+}
+}
+
+class BookCatalogTest : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void initTestCase()
+    {
+        QVERIFY(m_settings.isValid());
+        QCoreApplication::setOrganizationName(QStringLiteral("BookCatalogTests"));
+        QCoreApplication::setApplicationName(QStringLiteral("BookCatalogTests"));
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settings.path());
+        QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope, m_settings.path());
+        QVERIFY(QSqlDatabase::isDriverAvailable(QStringLiteral("QSQLITE")));
+    }
+
+    void validation_data()
+    {
+        QTest::addColumn<QString>("title");
+        QTest::addColumn<QString>("author");
+        QTest::addColumn<QString>("genre");
+        QTest::addColumn<int>("rating");
+        QTest::addColumn<bool>("valid");
+
+        const QString name = QStringLiteral("Книга");
+        const QString person = QStringLiteral("Автор");
+        const QString customGenre = QStringLiteral("Научпоп");
+        QTest::newRow("minimum-rating") << name << person << customGenre << 1 << true;
+        QTest::newRow("maximum-rating") << name << person << customGenre << 5 << true;
+        QTest::newRow("empty-title") << QString() << person << customGenre << 3 << false;
+        QTest::newRow("blank-author") << name << QStringLiteral(" \t ") << customGenre << 3 << false;
+        QTest::newRow("blank-unicode-genre") << name << person << QString(QChar(0x00a0)) << 3 << false;
+        QTest::newRow("multiline-title") << QStringLiteral("Line 1\nLine 2") << person << customGenre << 3 << false;
+        QTest::newRow("zero-rating") << name << person << customGenre << 0 << false;
+        QTest::newRow("high-rating") << name << person << customGenre << 6 << false;
+    }
+
+    void validation()
+    {
+        QFETCH(QString, title);
+        QFETCH(QString, author);
+        QFETCH(QString, genre);
+        QFETCH(int, rating);
+        QFETCH(bool, valid);
+        QCOMPARE(BookValidation::isValid({title, author, genre, rating}), valid);
+    }
+
+    void crudSearchGenreAndPersistence()
+    {
+        QTemporaryDir dbDir;
+        QVERIFY(dbDir.isValid());
+        const QString path = dbDir.filePath(QStringLiteral("catalog.sqlite"));
+        const Book original{QStringLiteral("Звёзды [А]"), QStringLiteral("Тестовый Автор"),
+                            QStringLiteral("Авторский жанр"), 2};
+        const Book edited{QStringLiteral("Звёзды [Б]"), QStringLiteral("Тестовый Автор"),
+                          QStringLiteral("Фантастика"), 5};
+        int baseline = -1;
+
+        {
+            MainWindow window(nullptr, path);
+            auto *table = window.findChild<QTableView *>(QStringLiteral("catalogTable"));
+            auto *search = window.findChild<QLineEdit *>(QStringLiteral("catalogSearch"));
+            auto *genres = window.findChild<QComboBox *>(QStringLiteral("catalogGenreFilter"));
+            auto *add = window.findChild<QAction *>(QStringLiteral("newBookAction"));
+            QVERIFY(table && search && genres && add);
+            auto *model = table->model();
+            baseline = model->rowCount();
+            QVERIFY(baseline > 0);
+            QVERIFY(fillBookDialog(window, original, add));
+            QCOMPARE(model->rowCount(), baseline + 1);
+
+            search->setText(QStringLiteral("ТЕСТОВЫЙ АВТОР"));
+            QCOMPARE(model->rowCount(), 1);
+            search->setText(QStringLiteral("[А]")); // Literal search, not a regular expression.
+            QCOMPARE(model->rowCount(), 1);
+            QCOMPARE(model->index(0, 0).data().toString(), original.title);
+            const int customGenre = genres->findData(original.genre);
+            QVERIFY(customGenre > 0);
+            genres->setCurrentIndex(customGenre);
+            search->clear();
+            QCOMPARE(model->rowCount(), 1);
+
+            // The first visible row is not the first row in SQLite.
+            QVERIFY(fillBookDialog(window, edited, nullptr, table, model->index(0, 0)));
+            QCOMPARE(genres->findData(original.genre), -1);
+            QCOMPARE(genres->currentIndex(), 0);
+            QCOMPARE(model->rowCount(), baseline + 1);
+            search->setText(original.title);
+            QCOMPARE(model->rowCount(), 0);
+            search->setText(edited.title);
+            QCOMPARE(model->rowCount(), 1);
+            QCOMPARE(model->index(0, 3).data().toInt(), edited.rating);
+        }
+
+        {
+            MainWindow window(nullptr, path);
+            auto *table = window.findChild<QTableView *>(QStringLiteral("catalogTable"));
+            auto *search = window.findChild<QLineEdit *>(QStringLiteral("catalogSearch"));
+            auto *remove = window.findChild<QAction *>(QStringLiteral("deleteBookAction"));
+            QVERIFY(table && search && remove);
+            search->setText(edited.title);
+            auto *model = table->model();
+            QCOMPARE(model->rowCount(), 1);
+            QCOMPARE(model->index(0, 1).data().toString(), edited.author);
+            QCOMPARE(model->index(0, 2).data().toString(), edited.genre);
+            QCOMPARE(model->index(0, 3).data().toInt(), edited.rating);
+            table->setCurrentIndex(model->index(0, 0));
+
+            QTimer::singleShot(0, &window, [] {
+                if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+                    if (auto *button = box->button(QMessageBox::No))
+                        button->click();
+                    else
+                        box->reject();
+                }
+            });
+            remove->trigger();
+            QCOMPARE(model->rowCount(), 1);
+
+            QTimer::singleShot(0, &window, [] {
+                if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+                    if (auto *button = box->button(QMessageBox::Yes))
+                        button->click();
+                    else
+                        box->reject();
+                }
+            });
+            remove->trigger();
+            QCOMPARE(model->rowCount(), 0);
+        }
+
+        {
+            MainWindow window(nullptr, path);
+            auto *table = window.findChild<QTableView *>(QStringLiteral("catalogTable"));
+            auto *search = window.findChild<QLineEdit *>(QStringLiteral("catalogSearch"));
+            QVERIFY(table && search);
+            QCOMPARE(table->model()->rowCount(), baseline);
+            search->setText(edited.title);
+            QCOMPARE(table->model()->rowCount(), 0);
+        }
+    }
+
+    void staleEditReportsFailure()
+    {
+        QTemporaryDir dbDir;
+        QVERIFY(dbDir.isValid());
+        const QString path = dbDir.filePath(QStringLiteral("catalog.sqlite"));
+        MainWindow window(nullptr, path);
+        auto *table = window.findChild<QTableView *>(QStringLiteral("catalogTable"));
+        QVERIFY(table);
+        auto *model = table->model();
+        const int baseline = model->rowCount();
+        QVERIFY(baseline > 1);
+        const auto staleIndex = model->index(baseline - 1, 0);
+        {
+            auto db = QSqlDatabase::database(QStringLiteral("book-catalog"), false);
+            QCOMPARE(db.databaseName(), path);
+            QSqlQuery query(db);
+            QVERIFY(query.prepare(QStringLiteral("DELETE FROM books WHERE id = ?")));
+            query.addBindValue(model->index(baseline - 1, 4).data());
+            QVERIFY2(query.exec(), qPrintable(query.lastError().text()));
+            QCOMPARE(query.numRowsAffected(), 1);
+        }
+        QCOMPARE(model->rowCount(), baseline);
+        QString warning;
+        QVERIFY(fillBookDialog(window,
+                               {QStringLiteral("Replacement"), QStringLiteral("Writer"),
+                                QStringLiteral("Test genre"), 3},
+                               nullptr, table, staleIndex, &warning));
+        QVERIFY(!warning.isEmpty());
+        QCOMPARE(model->rowCount(), baseline - 1);
+    }
+
+    void exportsFullCatalogToJson()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        MainWindow window(nullptr, dir.filePath(QStringLiteral("catalog.sqlite")));
+        auto *search = window.findChild<QLineEdit *>(QStringLiteral("catalogSearch"));
+        auto *table = window.findChild<QTableView *>(QStringLiteral("catalogTable"));
+        QVERIFY(table && search);
+        const int total = table->model()->rowCount();
+        QVERIFY(total > 0);
+        const auto firstTitle = table->model()->index(0, 0).data().toString();
+        search->setText(QStringLiteral("no match for this test"));
+        QCOMPARE(table->model()->rowCount(), 0);
+
+        QTimer::singleShot(0, &window, [&] {
+            auto *dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+            if (!dialog)
+                return;
+            dialog->setDirectory(dir.path());
+            dialog->selectFile(QStringLiteral("export.json"));
+            QMetaObject::invokeMethod(dialog, "accept", Qt::DirectConnection);
+        });
+        QVERIFY(QMetaObject::invokeMethod(&window, "exportJson", Qt::DirectConnection));
+
+        QFile file(dir.filePath(QStringLiteral("export.json")));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const auto json = QJsonDocument::fromJson(file.readAll()).object();
+        QCOMPARE(json.value(QStringLiteral("version")).toInt(), 1);
+        const auto books = json.value(QStringLiteral("books")).toArray();
+        QCOMPARE(books.size(), total);
+        QCOMPARE(books.at(0).toObject().value(QStringLiteral("title")).toString(), firstTitle);
+    }
+
+private:
+    QTemporaryDir m_settings;
+};
+
+int main(int argc, char **argv)
+{
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    QApplication app(argc, argv);
+    BookCatalogTest test;
+    return QTest::qExec(&test, argc, argv);
+}
+
+#include "tst_bookcatalog.moc"

@@ -3,6 +3,8 @@
 
 #include <QMainWindow>
 #include <QTimer>
+#include <optional>
+#include "bookvalidation.h"
 
 class QLineEdit;
 class QComboBox;
@@ -12,18 +14,12 @@ class QAbstractItemModel;
 class CatalogFilter;
 class QTableView;
 
-struct Book
-{
-    QString title, author, genre;
-    int rating = 5;
-};
-
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
 
 public:
-    explicit MainWindow(QWidget *parent = nullptr);
+    explicit MainWindow(QWidget *parent = nullptr, const QString &databasePath = {});
     ~MainWindow() override;
 
 protected:
@@ -51,9 +47,9 @@ private:
 
     QTimer m_statusTimer;
 
-    void createModel();
-    bool storeBook(const Book &book, int row);
-    bool writeBooks(const QList<Book> &books, int row = -1);
+    void createModel(const QString &databasePath);
+    bool storeBook(const Book &book, std::optional<qint64> bookId);
+    bool writeBooks(const QList<Book> &books, std::optional<qint64> bookId = std::nullopt);
     void reloadBooks();
     void applyTheme(bool dark);
     bool m_dark = false;

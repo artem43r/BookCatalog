@@ -31,6 +31,7 @@
 #include <QFormLayout>
 #include <QFont>
 #include <QFile>
+#include <QFileInfo>
 #include <QFileDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -57,15 +58,6 @@
 #include <QToolBar>
 #include <QVBoxLayout>
 #include <QWidget>
-
-namespace {
-QRegularExpression bookText() { return QRegularExpression(QStringLiteral(R"([^\r\n\x00]*[^\s\x00][^\r\n\x00]*)")); }
-bool validBook(const Book &b) {
-    const auto re=bookText();
-    const auto full=QRegularExpression(QRegularExpression::anchoredPattern(re.pattern()));
-    return full.match(b.title).hasMatch() && full.match(b.author).hasMatch() && full.match(b.genre).hasMatch() && b.rating>=1 && b.rating<=5;
-}
-}
 
 class CatalogFilter : public QSortFilterProxyModel
 {
@@ -150,7 +142,7 @@ private:
     QAbstractItemModel *m_model;
 };
 
-MainWindow::MainWindow(QWidget *parent)
+MainWindow::MainWindow(QWidget *parent, const QString &databasePath)
     : QMainWindow(parent)
 {
     setWindowTitle(QStringLiteral("Каталог книг"));
@@ -158,7 +150,7 @@ MainWindow::MainWindow(QWidget *parent)
     createActions();
     createMenus();
     createToolBar();
-    createModel();
+    createModel(databasePath);
     createCentralWidget();
     const QSettings settings;
     restoreGeometry(settings.value(QStringLiteral("windowGeometry")).toByteArray());
@@ -208,10 +200,12 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 void MainWindow::createActions()
 {
     m_newAction = new QAction(QIcon(QStringLiteral(":/book.png")), tr("Новая книга"), this);
+    m_newAction->setObjectName(QStringLiteral("newBookAction"));
     connect(m_newAction, &QAction::triggered, this, [this] { editBook(); });
     m_newAction->setToolTip(tr("Новая книга (Ctrl+N)"));
     m_deleteAction = new QAction(QStringLiteral("Удалить книгу"), this);
     m_deleteAction->setToolTip(tr("Удалить книгу (Ctrl+D)"));
+    m_deleteAction->setObjectName(QStringLiteral("deleteBookAction"));
     connect(m_deleteAction, &QAction::triggered, this, &MainWindow::deleteSelected);
 
     m_clearAction = new QAction(QStringLiteral("Очистить форму"), this);
@@ -299,10 +293,12 @@ void MainWindow::createCentralWidget()
     rootLayout->addWidget(heading);
 
     m_search = new QLineEdit(central);
+    m_search->setObjectName(QStringLiteral("catalogSearch"));
     m_search->setPlaceholderText(QStringLiteral("Поиск по названию, автору и жанру"));
     auto *filters = new QHBoxLayout;
     filters->addWidget(m_search, 1);
     m_filterGenre = new QComboBox(central);
+    m_filterGenre->setObjectName(QStringLiteral("catalogGenreFilter"));
     filters->addWidget(m_filterGenre);
     rootLayout->addLayout(filters);
     m_proxy = new CatalogFilter(this);
@@ -334,6 +330,7 @@ void MainWindow::createCentralWidget()
     refreshGenres();
 
     m_table = new QTableView(central);
+    m_table->setObjectName(QStringLiteral("catalogTable"));
     m_table->setModel(m_proxy);
     m_table->hideColumn(4);
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -364,13 +361,18 @@ void MainWindow::createCentralWidget()
     rootLayout->addWidget(new GenreChart(m_books, central));
 }
 
-void MainWindow::createModel()
+void MainWindow::createModel(const QString &databasePath)
 {
-    const QString directory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    QString path = databasePath;
+    if (path.isEmpty()) {
+        const QString directory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        if (!directory.isEmpty())
+            path = QDir(directory).filePath(QStringLiteral("catalog.sqlite"));
+    }
     auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("book-catalog"));
-    const bool directoryReady = !directory.isEmpty() && QDir().mkpath(directory);
+    const bool directoryReady = !path.isEmpty() && QDir().mkpath(QFileInfo(path).absolutePath());
     if (directoryReady)
-        db.setDatabaseName(QDir(directory).filePath(QStringLiteral("catalog.sqlite")));
+        db.setDatabaseName(path);
     const bool opened = directoryReady && db.open();
     const bool firstUse = opened && !db.tables().contains(QStringLiteral("books"));
     QSqlQuery schema(db);
@@ -421,9 +423,9 @@ Book MainWindow::bookAt(int row) const
             m_books->index(row, 2).data().toString(), m_books->index(row, 3).data().toInt()};
 }
 
-bool MainWindow::storeBook(const Book &book, int row)
+bool MainWindow::storeBook(const Book &book, std::optional<qint64> bookId)
 {
-    return writeBooks({book}, row);
+    return writeBooks({book}, bookId);
 }
 
 bool MainWindow::appendBooks(const QList<Book> &books)
@@ -431,13 +433,13 @@ bool MainWindow::appendBooks(const QList<Book> &books)
     return writeBooks(books);
 }
 
-bool MainWindow::writeBooks(const QList<Book> &books, int row)
+bool MainWindow::writeBooks(const QList<Book> &books, std::optional<qint64> bookId)
 {
     if (books.isEmpty())
         return true;
     Q_ASSERT(m_books);
     for (const auto &book : books) {
-        if (!validBook(book)) {
+        if (!BookValidation::isValid(book)) {
             qWarning("Проверка полей книги не пройдена");
             QMessageBox::warning(this,tr("Проверьте поля"),tr("Нужны название, автор и жанр в одну строку, рейтинг от 1 до 5."));
             return false;
@@ -451,7 +453,7 @@ bool MainWindow::writeBooks(const QList<Book> &books, int row)
     }
 
     QSqlQuery write(db);
-    const bool prepared = write.prepare(row < 0
+    const bool prepared = write.prepare(!bookId
         ? QStringLiteral("INSERT INTO books(title, author, genre, rating) VALUES(?, ?, ?, ?)")
         : QStringLiteral("UPDATE books SET title=?, author=?, genre=?, rating=? WHERE id=?"));
     if (!prepared) {
@@ -465,12 +467,18 @@ bool MainWindow::writeBooks(const QList<Book> &books, int row)
         write.bindValue(1, book.author);
         write.bindValue(2, book.genre);
         write.bindValue(3, book.rating);
-        if (row >= 0)
-            write.bindValue(4, m_books->index(row, 4).data());
+        if (bookId)
+            write.bindValue(4, QVariant::fromValue(*bookId));
         if (!write.exec()) {
             db.rollback();
             qWarning() << "Ошибка сохранения:" << write.lastError().text();
             QMessageBox::warning(this, tr("Ошибка сохранения"), write.lastError().text());
+            return false;
+        }
+        if (bookId && write.numRowsAffected() != 1) {
+            db.rollback();
+            reloadBooks();
+            QMessageBox::warning(this, tr("Ошибка сохранения"), tr("Этой книги больше нет в каталоге."));
             return false;
         }
     }
@@ -488,6 +496,14 @@ bool MainWindow::writeBooks(const QList<Book> &books, int row)
 
 void MainWindow::editBook(int sourceRow)
 {
+    std::optional<qint64> bookId;
+    if (sourceRow >= 0) {
+        bool ok = false;
+        const qint64 id = m_books->index(sourceRow, 4).data().toLongLong(&ok);
+        if (!ok)
+            return;
+        bookId = id;
+    }
     const Book book = sourceRow < 0 ? Book{} : bookAt(sourceRow);
     QDialog dialog(this);
     dialog.setWindowTitle(sourceRow < 0 ? tr("Новая книга") : tr("Редактирование книги"));
@@ -496,13 +512,17 @@ void MainWindow::editBook(int sourceRow)
     auto *title = new QLineEdit(book.title, &dialog);
     auto *author = new QLineEdit(book.author, &dialog);
     auto *genre = new QComboBox(&dialog);
+    title->setObjectName(QStringLiteral("bookTitle"));
+    author->setObjectName(QStringLiteral("bookAuthor"));
+    genre->setObjectName(QStringLiteral("bookGenre"));
     genre->setEditable(true);
     genre->addItems({tr("Фантастика"), tr("Фэнтези"), tr("Роман"), tr("Детектив"), tr("Другое")});
     if (!book.genre.isEmpty())
         genre->setCurrentText(book.genre);
     for (auto *input : {title, author, genre->lineEdit()})
-        input->setValidator(new QRegularExpressionValidator(bookText(),input));
+        input->setValidator(new QRegularExpressionValidator(BookValidation::textExpression(), input));
     auto *rating = new QSpinBox(&dialog);
+    rating->setObjectName(QStringLiteral("bookRating"));
     rating->setRange(1, 5);
     rating->setValue(book.rating);
     layout->addRow(tr("Название"), title);
@@ -513,7 +533,7 @@ void MainWindow::editBook(int sourceRow)
     layout->addRow(buttons);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
-        if (!validBook({title->text().trimmed(), author->text().trimmed(), genre->currentText().trimmed(), rating->value()})) {
+        if (!BookValidation::isValid({title->text().trimmed(), author->text().trimmed(), genre->currentText().trimmed(), rating->value()})) {
             qWarning("Неверные поля в форме книги");
             QMessageBox::warning(&dialog, tr("Проверьте поля"), tr("Укажите название, автора и жанр."));
             return;
@@ -528,7 +548,7 @@ void MainWindow::editBook(int sourceRow)
     fade.start();
     if (dialog.exec() == QDialog::Accepted) {
         if (storeBook({title->text().trimmed(), author->text().trimmed(),
-                       genre->currentText().trimmed(), rating->value()}, sourceRow))
+                       genre->currentText().trimmed(), rating->value()}, bookId))
             showTemporaryStatus(tr("Книга сохранена"), 3000);
     }
 }
@@ -548,6 +568,11 @@ void MainWindow::deleteSelected()
     if (!query.exec()) {
         qWarning() << "Ошибка удаления:" << query.lastError().text();
         QMessageBox::warning(this, tr("Ошибка удаления"), query.lastError().text());
+        return;
+    }
+    if (query.numRowsAffected() != 1) {
+        reloadBooks();
+        QMessageBox::warning(this, tr("Ошибка удаления"), tr("Этой книги больше нет в каталоге."));
         return;
     }
     reloadBooks();

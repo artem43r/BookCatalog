@@ -6,24 +6,43 @@ qt_standard_project_setup()
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-qt_add_executable(BookCatalog WIN32
-    src/main.cpp
+set(catalog_sources
     src/windows/mainwindow.cpp src/windows/mainwindow.h
     src/windows/catalogsync.cpp src/windows/catalogsync.h
     src/windows/catalogweather.cpp src/windows/catalogweather.h
     src/windows/cataloglog.cpp src/windows/cataloglog.h
     src/windows/catalogplatform.cpp src/windows/catalogplatform.h)
-target_include_directories(BookCatalog PRIVATE src/windows)
-target_compile_definitions(BookCatalog PRIVATE QT_MESSAGELOGCONTEXT)
-target_link_libraries(BookCatalog PRIVATE Qt6::Widgets Qt6::Concurrent Qt6::Sql Qt6::Network)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(Qt6 REQUIRED COMPONENTS DBus)
-    target_link_libraries(BookCatalog PRIVATE Qt6::DBus)
 endif()
 
-qt_add_resources(BookCatalog catalog PREFIX "/" BASE resources
-    FILES resources/book.png resources/dark.qss)
+function(configure_catalog_target target)
+    target_include_directories(${target} PRIVATE src/windows)
+    target_compile_definitions(${target} PRIVATE QT_MESSAGELOGCONTEXT)
+    target_link_libraries(${target} PRIVATE Qt6::Widgets Qt6::Concurrent Qt6::Sql Qt6::Network)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_link_libraries(${target} PRIVATE Qt6::DBus)
+    endif()
+    qt_add_resources(${target} "${target}_catalog" PREFIX "/" BASE resources
+        FILES resources/book.png resources/dark.qss)
+endfunction()
+
+qt_add_executable(BookCatalog WIN32 src/main.cpp ${catalog_sources})
+configure_catalog_target(BookCatalog)
+
+include(CTest)
+if(BUILD_TESTING)
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    qt_add_executable(BookCatalogTests tests/tst_bookcatalog.cpp ${catalog_sources})
+    configure_catalog_target(BookCatalogTests)
+    target_link_libraries(BookCatalogTests PRIVATE Qt6::Test)
+    add_test(NAME BookCatalogTests COMMAND BookCatalogTests)
+    set_tests_properties(BookCatalogTests PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        TIMEOUT 60)
+endif()
+
 install(TARGETS BookCatalog RUNTIME DESTINATION bin)
 if(WIN32)
     qt_generate_deploy_app_script(TARGET BookCatalog OUTPUT_SCRIPT deploy_script)
