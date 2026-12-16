@@ -1,0 +1,50 @@
+# История BookCatalog
+
+Ниже приведены этапы ветки `lab-stages` и программный коммит ЛР18. Даты и названия взяты из Git. На исходной точке `2fb1d4a` было 23 коммита, без тегов. Подготовительные коммиты не имеют номера «ЛР1».
+
+## Подготовительный этап
+
+| Дата | Коммит | Название коммита |
+| --- | --- | --- |
+| 2026-10-23 | [`eeaa11d`](https://github.com/artem43r/BookCatalog/commit/eeaa11d831e0f5c6b9888e1dfe08256b949bf037) | Добавлены правила исключения файлов сборки |
+| 2026-10-23 | [`6abc794`](https://github.com/artem43r/BookCatalog/commit/6abc794138bcd265142ba97ac194478845875181) | Настроен проект Qt Widgets |
+| 2026-10-23 | [`041d5c7`](https://github.com/artem43r/BookCatalog/commit/041d5c70dd61ef20dcb23ee4758962cec252654f) | Добавлена инструкция по запуску |
+| 2026-10-23 | [`6e1e774`](https://github.com/artem43r/BookCatalog/commit/6e1e7745b2114e4df3479a6f34f63ef4af042e76) | Добавлена форма выбора темы |
+| 2026-10-23 | [`0b4b25f`](https://github.com/artem43r/BookCatalog/commit/0b4b25fc1513f6faad43fcbee1ddfe0656e61e39) | Зафиксированы требования проекта |
+| 2026-10-23 | [`dedb158`](https://github.com/artem43r/BookCatalog/commit/dedb158bc6f0b5dc27b0b79e108a6a0dbff92075) | Документирована архитектура приложения |
+| 2026-10-23 | [`bad952c`](https://github.com/artem43r/BookCatalog/commit/bad952c80106422d8e634b60b5da179babe35682) | Добавлен план проверки интерфейса |
+
+## ЛР2–ЛР17
+
+| Дата | Коммит | Название коммита |
+| --- | --- | --- |
+| 2026-11-20 | [`193878e`](https://github.com/artem43r/BookCatalog/commit/193878e2c22e2a6db5cbdce5bf664bf4ff116783) | ЛР2: главное окно и дерево виджетов каталога |
+| 2026-11-20 | [`b0fcfff`](https://github.com/artem43r/BookCatalog/commit/b0fcfffb6870a7bdb81db04365c601dd130615fe) | ЛР3: временные сообщения через QTimer и лямбду |
+| 2026-11-20 | [`69630ab`](https://github.com/artem43r/BookCatalog/commit/69630ab43f87f2fdec3a8f884e62ffd88892e871) | ЛР4: адаптивная форма каталога на QFormLayout |
+| 2026-12-03 | [`5325531`](https://github.com/artem43r/BookCatalog/commit/5325531f85d72e6e1c23755c904e5e322d6d317b) | ЛР5: модель книг и редактирование записей |
+| 2026-12-03 | [`1571769`](https://github.com/artem43r/BookCatalog/commit/15717693cd5b069e9074b44c0342802c8fc4611a) | ЛР6: диаграмма распределения книг по жанрам |
+| 2026-12-03 | [`ed79c8c`](https://github.com/artem43r/BookCatalog/commit/ed79c8c99c2e6e1efe357c7bf242a3e26ee82f34) | ЛР7: горячие клавиши через фильтр событий |
+| 2026-12-03 | [`44eafbe`](https://github.com/artem43r/BookCatalog/commit/44eafbe5090cb3c49c2cbe3a64d3d93ce2a01d95) | ЛР8: анимация диалога и смена темы |
+| 2026-12-03 | [`2685129`](https://github.com/artem43r/BookCatalog/commit/2685129b33df42d194367dd3d121ce6bfc5ffa4d) | ЛР9: фоновый импорт каталога с прогрессом |
+| 2026-12-03 | [`1a87d6f`](https://github.com/artem43r/BookCatalog/commit/1a87d6f6f71f8a4ab2b1d16828f9f4ddf565eb6c) | ЛР10: импорт и атомарный экспорт JSON |
+| 2026-12-03 | [`4751b56`](https://github.com/artem43r/BookCatalog/commit/4751b569486432eb1e499589e300195700f2fc4e) | ЛР11: хранение каталога в SQLite |
+| 2026-12-11 | [`15cb8db`](https://github.com/artem43r/BookCatalog/commit/15cb8dbd44db451547be96625cdf68fa7a455748) | ЛР12: обмен снимками каталога по UDP |
+| 2026-12-11 | [`65e9685`](https://github.com/artem43r/BookCatalog/commit/65e96856d308358612932c7edbffc24904a29411) | ЛР13: асинхронный запрос Open-Meteo и кэш |
+| 2026-12-11 | [`2d93b52`](https://github.com/artem43r/BookCatalog/commit/2d93b520ae5787a5af73c141e96c356485014004) | ЛР14: обмен каталогом в CSV и срок кэша 1 час |
+| 2026-12-11 | [`08faa67`](https://github.com/artem43r/BookCatalog/commit/08faa67040134a574d2da2bc9c72c72f36d17fa7) | ЛР15: валидация полей и журнал действий |
+| 2026-12-11 | [`75dceb3`](https://github.com/artem43r/BookCatalog/commit/75dceb339cf8764647acf26fe1035ff99b62343d) | ЛР16: сборка CMake и развёртывание Release |
+| 2026-12-11 | [`2fb1d4a`](https://github.com/artem43r/BookCatalog/commit/2fb1d4ab9dff57a8ecda53b6de9df3d39a4aab17) | ЛР17: уведомления Windows и Linux, пути и горячие клавиши |
+
+На ЛР16 появляется `CMakeLists.txt`, а `BookCatalog.pro` ещё остаётся в дереве. На ЛР17 qmake-проект удаляется; актуальная сборка — CMake.
+
+## ЛР18
+
+| Дата | Коммит | Название коммита |
+| --- | --- | --- |
+| 2026-12-17 | `6857701ef4392f957b680c8cf0714b94a5d7d8dc` | Lab 18: add Qt tests and fix catalog updates |
+
+Команда для получения истории из Git:
+
+```sh
+git log lab-stages --reverse --date=short --format="%h %ad %s"
+```
