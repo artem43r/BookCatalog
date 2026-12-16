@@ -17,9 +17,10 @@ flowchart LR
     MW --> SYNC["catalogsync: QUdpSocket"]
     SYNC --> PEER["Другой экземпляр BookCatalog"]
     SYNC -- "Проверенные новые записи" --> MW
-    MW --> WEATHER["catalogweather: QNetworkAccessManager"]
-    WEATHER --> HTTP["Open-Meteo: геокодирование и прогноз"]
-    WEATHER --> CACHE["weather-cache.json"]
+    MW --> ISBN["Поиск ISBN в форме книги"]
+    ISBN --> NET["catalogbooklookupui: QNetworkAccessManager"]
+    NET --> HTTP["Open Library Search API"]
+    NET --> PARSE["catalogbooklookup: проверка ответа"]
     MW --> PLAT["catalogplatform: уведомления и пути"]
     PLAT --> WIN["Windows: QSystemTrayIcon"]
     PLAT --> LINUX["Linux: session D-Bus"]
@@ -46,7 +47,8 @@ erDiagram
 
 ```mermaid
 flowchart LR
-    FORM["Диалог книги"] --> CHECK["writeBooks: BookValidation"]
+    ISBN["Подстановка названия и автора по ISBN"] --> FORM["Диалог книги"]
+    FORM -- "После подтверждения" --> CHECK["writeBooks: BookValidation"]
     TSV["TSV: QtConcurrent + QFutureWatcher"] --> CHECK
     FILES["JSON / CSV: разбор файла"] --> CHECK
     UDP["UDP: проверка снимка и дубликатов"] --> CHECK
@@ -68,6 +70,6 @@ flowchart LR
 | CSV | UTF-8, обязательный заголовок `title,author,genre,rating`; разделитель — запятая, двойная кавычка внутри поля удваивается. Импорт принимает UTF-8 BOM; экспорт пишет CRLF и сохраняет файл через `QSaveFile`. |
 | TSV | UTF-8 без заголовка; четыре поля, разделённые табуляцией, пустые строки пропускаются. Парсинг и прогресс — в фоновой задаче; запись начинается в основном потоке только после полной проверки. |
 | UDP | Компактный JSON `type/sender/revision/books`; каждая запись — массив `[title,author,genre,rating]`. Лимит 1200 байт, IPv4, доставки не подтверждает. Во время текущего диалога фильтруются повторы по четырём полям, собственные снимки и уже обработанные ревизии отправителя. |
-| Погода | `weather-cache.json` содержит один последний кэш: город, UTC-время и JSON ответа прогноза. Совпадающий кэш до 3600 секунд включительно используется без нового запроса; просроченный кэш показывается с пометкой при ошибке запроса. |
+| ISBN | [Open Library Search API](https://openlibrary.org/dev/docs/api/search), HTTPS-запрос с `q=isbn:…`; совпадение ISBN проверяется в ответе, а название и автор берутся из записи произведения. Успешные результаты кэшируются в памяти до часа (до 32 записей), без отдельного файла. Название и автор используются для заполнения формы. Запись в SQLite начинается только после обычного подтверждения; ISBN не меняет схему книги или форматы её экспорта. |
 
-Тема и геометрия окна сохраняются через `QSettings`, а не в SQLite. При обычном запуске журнал и кэш погоды хранятся рядом с базой в каталоге данных, который приложение показывает через **Сервис → Пути данных**.
+Тема и геометрия окна сохраняются через `QSettings`, а не в SQLite. При обычном запуске журнал хранится рядом с базой в каталоге данных, который приложение показывает через **Сервис → Пути данных**.
