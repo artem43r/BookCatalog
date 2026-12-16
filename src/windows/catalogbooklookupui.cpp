@@ -11,12 +11,31 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QPushButton>
-#include <QShortcut>
+#include <QKeyEvent>
 #include <QTimer>
 #include <QUrlQuery>
 #include <memory>
 
 namespace {
+class IsbnLineEdit final : public QLineEdit
+{
+public:
+    using QLineEdit::QLineEdit;
+
+protected:
+    void keyPressEvent(QKeyEvent *event) override
+    {
+        if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
+            // QLineEdit normally leaves Return for the dialog's default Save button.
+            event->accept();
+            if (!event->isAutoRepeat())
+                emit returnPressed();
+            return;
+        }
+        QLineEdit::keyPressEvent(event);
+    }
+};
+
 struct AutoFill
 {
     QString title;
@@ -33,12 +52,11 @@ struct CachedBook
 void addBookLookupFields(QDialog *dialog, QFormLayout *layout,
                          QLineEdit *title, QLineEdit *author, bool focusIsbn)
 {
-    auto *isbn = new QLineEdit(dialog);
+    auto *isbn = new IsbnLineEdit(dialog);
     isbn->setObjectName(QStringLiteral("bookIsbn"));
     isbn->setPlaceholderText(QObject::tr("10 или 13 символов"));
     auto *search = new QPushButton(QObject::tr("Найти в Open Library"), dialog);
     search->setObjectName(QStringLiteral("bookLookupButton"));
-    search->setAutoDefault(false);
     auto *row = new QHBoxLayout;
     row->addWidget(isbn, 1);
     row->addWidget(search);
@@ -148,12 +166,7 @@ void addBookLookupFields(QDialog *dialog, QFormLayout *layout,
             }
         });
     });
-    for (QWidget *widget : {static_cast<QWidget *>(isbn), static_cast<QWidget *>(search)}) {
-        auto *enter = new QShortcut(widget);
-        enter->setKeys({QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter)});
-        enter->setContext(Qt::WidgetShortcut);
-        QObject::connect(enter, &QShortcut::activated, search, &QPushButton::click);
-    }
+    QObject::connect(isbn, &QLineEdit::returnPressed, search, &QPushButton::click);
 
     if (focusIsbn)
         isbn->setFocus(Qt::OtherFocusReason);
