@@ -1,6 +1,10 @@
 #include "catalogbooklookup.h"
 
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTest>
+#include <QUrlQuery>
 
 class BookLookupTest : public QObject
 {
@@ -111,6 +115,98 @@ private slots:
         QCOMPARE(result.title, title);
         QCOMPARE(result.author, author);
     }
+    void makeTextSearchUrl()
+    {
+        QVERIFY(makeBookSearchUrl(QString(), QStringLiteral(" \t ")).isEmpty());
+
+        const QUrl titleOnly = makeBookSearchUrl(QStringLiteral("  Война и мир  "), QString());
+        QCOMPARE(titleOnly.scheme(), QStringLiteral("https"));
+        QCOMPARE(titleOnly.host(), QStringLiteral("openlibrary.org"));
+        QCOMPARE(titleOnly.path(), QStringLiteral("/search.json"));
+        const QUrlQuery titleQuery(titleOnly);
+        QCOMPARE(titleQuery.queryItemValue(QStringLiteral("title"), QUrl::FullyDecoded),
+                 QStringLiteral("Война и мир"));
+        QVERIFY(!titleQuery.hasQueryItem(QStringLiteral("author")));
+        QVERIFY(!titleQuery.hasQueryItem(QStringLiteral("isbn")));
+        QCOMPARE(titleQuery.queryItemValue(QStringLiteral("limit")), QStringLiteral("8"));
+
+        const QUrlQuery authorQuery(makeBookSearchUrl(QString(), QStringLiteral(" Jane Austen ")));
+        QVERIFY(!authorQuery.hasQueryItem(QStringLiteral("title")));
+        QCOMPARE(authorQuery.queryItemValue(QStringLiteral("author"), QUrl::FullyDecoded),
+                 QStringLiteral("Jane Austen"));
+
+        const QUrl both = makeBookSearchUrl(QStringLiteral("C++ & Qt 100%"), QStringLiteral("A = B"));
+        const QUrlQuery bothQuery(both);
+        QCOMPARE(bothQuery.queryItemValue(QStringLiteral("title"), QUrl::FullyDecoded),
+                 QStringLiteral("C++ & Qt 100%"));
+        QCOMPARE(bothQuery.queryItemValue(QStringLiteral("author"), QUrl::FullyDecoded),
+                 QStringLiteral("A = B"));
+        QVERIFY(both.toEncoded().contains("C%2B%2B"));
+        QVERIFY(both.toEncoded().contains("100%25"));
+        QVERIFY(!bothQuery.hasQueryItem(QStringLiteral("Qt 100%")));
+    }
+
+    void parseRankedTextSearchResults()
+    {
+        const QJsonArray rows{
+            QJsonObject{{"title", " First   Book "}, {"author_name", QJsonArray{" Alice ", "Bob"}}},
+            QJsonObject{{"title", "First Book"}, {"author_name", QJsonArray{"Alice", "Bob"}}},
+            QJsonObject{{"title", "First Book"}, {"author_name", QJsonArray{"Another Author"}}},
+            QJsonObject{{"title", " "}, {"author_name", QJsonArray{"Skip this"}}},
+            QJsonObject{{"title", "Title Only"}, {"author_name", QJsonArray{7, QJsonValue(), " "}}}
+        };
+        const auto result = parseBookSearchResponse(QJsonDocument(QJsonObject{{"docs", rows}}).toJson());
+        QCOMPARE(int(result.status), int(BookSearchStatus::Found));
+        QCOMPARE(result.matches.size(), 3);
+        QCOMPARE(result.matches.at(0).title, QStringLiteral("First Book"));
+        QCOMPARE(result.matches.at(0).author, QStringLiteral("Alice, Bob"));
+        QCOMPARE(result.matches.at(1).title, QStringLiteral("First Book"));
+        QCOMPARE(result.matches.at(1).author, QStringLiteral("Another Author"));
+        QCOMPARE(result.matches.at(2).title, QStringLiteral("Title Only"));
+        QVERIFY(result.matches.at(2).author.isEmpty());
+    }
+
+    void capTextSearchAtEightUniqueResults()
+    {
+        QJsonArray rows;
+        for (int i = 1; i <= 12; ++i) {
+            const QJsonObject row{{"title", QStringLiteral("Book %1").arg(i)}};
+            rows.append(row);
+            rows.append(row);
+        }
+        const auto result = parseBookSearchResponse(QJsonDocument(QJsonObject{{"docs", rows}}).toJson());
+        QCOMPARE(int(result.status), int(BookSearchStatus::Found));
+        QCOMPARE(result.matches.size(), 8);
+        QCOMPARE(result.matches.constFirst().title, QStringLiteral("Book 1"));
+        QCOMPARE(result.matches.constLast().title, QStringLiteral("Book 8"));
+    }
+
+    void badTextSearchResponses_data()
+    {
+        QTest::addColumn<QByteArray>("json");
+        QTest::addColumn<int>("status");
+        const int notFound = int(BookSearchStatus::NotFound);
+        const int invalid = int(BookSearchStatus::InvalidResponse);
+        QTest::newRow("valid-empty-results") << QByteArray("{\"numFound\":0,\"docs\":[]}") << notFound;
+        QTest::newRow("empty-body") << QByteArray() << invalid;
+        QTest::newRow("broken-json") << QByteArray("{not JSON") << invalid;
+        QTest::newRow("wrong-root-type") << QByteArray("[]") << invalid;
+        QTest::newRow("docs-key-missing") << QByteArray("{}") << invalid;
+        QTest::newRow("wrong-docs-type") << QByteArray("{\"docs\":{}}") << invalid;
+        QTest::newRow("no-usable-title")
+            << QByteArray("{\"docs\":[{\"title\":56},{\"title\":\"   \",\"author_name\":[\"Writer\"]}]}")
+            << invalid;
+    }
+
+    void badTextSearchResponses()
+    {
+        QFETCH(QByteArray, json);
+        QFETCH(int, status);
+        const auto result = parseBookSearchResponse(json);
+        QCOMPARE(int(result.status), status);
+        QVERIFY(result.matches.isEmpty());
+    }
+
 };
 
 QTEST_GUILESS_MAIN(BookLookupTest)

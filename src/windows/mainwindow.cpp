@@ -246,6 +246,8 @@ void MainWindow::createMenus()
     editMenu->addAction(m_searchAction);
 
     auto *service=menuBar()->addMenu(tr("Сервис"));
+    auto *bookSearch = service->addAction(tr("Найти по названию или автору…"), this, [this] { editBook(); });
+    bookSearch->setObjectName(QStringLiteral("bookSearchAction"));
     auto *bookLookup = service->addAction(tr("Найти книгу по ISBN…"), this, [this] { editBook(-1, true); });
     bookLookup->setObjectName(QStringLiteral("bookLookupAction"));
     service->addAction(tr("Открыть журнал…"), this, [this] {
@@ -528,11 +530,13 @@ void MainWindow::editBook(int sourceRow, bool focusIsbn)
     rating->setValue(book.rating);
     layout->addRow(tr("Название"), title);
     layout->addRow(tr("Автор"), author);
-    layout->addRow(tr("Жанр"), genre);
-    layout->addRow(tr("Рейтинг"), rating);
     if (sourceRow < 0)
         addBookLookupFields(&dialog, layout, title, author, focusIsbn);
+    layout->addRow(tr("Жанр"), genre);
+    layout->addRow(tr("Рейтинг"), rating);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, &dialog);
+    buttons->button(QDialogButtonBox::Save)->setText(tr("Сохранить"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(tr("Отмена"));
     layout->addRow(buttons);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {

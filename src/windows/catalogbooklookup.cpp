@@ -4,6 +4,27 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QStringList>
+#include <QUrlQuery>
+#include <algorithm>
+
+namespace {
+QString usableText(const QJsonValue &value)
+{
+    const QString text = value.toString().simplified();
+    return text.contains(QChar(u'\0')) ? QString() : text;
+}
+
+QString usableAuthors(const QJsonArray &values)
+{
+    QStringList authors;
+    for (const auto item : values) {
+        const auto author = usableText(item);
+        if (!author.isEmpty() && !authors.contains(author))
+            authors.append(author);
+    }
+    return authors.join(QStringLiteral(", "));
+}
+}
 
 QString normalizeBookIsbn(const QString &input)
 {
@@ -58,19 +79,55 @@ BookLookupResult parseBookLookupResponse(const QByteArray &json, const QString &
             continue;
         matched = true;
 
-        const auto usableText = [](const QJsonValue &value) {
-            const QString text = value.toString().simplified();
-            return text.contains(QChar(u'\0')) ? QString() : text;
-        };
         const QString title = usableText(object.value(QStringLiteral("title")));
-        QStringList authors;
-        for (const auto item : object.value(QStringLiteral("author_name")).toArray()) {
-            const auto author = usableText(item);
-            if (!author.isEmpty() && !authors.contains(author))
-                authors.append(author);
-        }
-        if (!title.isEmpty() || !authors.isEmpty())
-            return {BookLookupStatus::Found, title, authors.join(QStringLiteral(", "))};
+        const QString author = usableAuthors(object.value(QStringLiteral("author_name")).toArray());
+        if (!title.isEmpty() || !author.isEmpty())
+            return {BookLookupStatus::Found, title, author};
     }
     return {matched ? BookLookupStatus::InvalidResponse : BookLookupStatus::NotFound, {}, {}};
+}
+
+QUrl makeBookSearchUrl(const QString &title, const QString &author)
+{
+    const QString name = title.simplified();
+    const QString writer = author.simplified();
+    if (name.isEmpty() && writer.isEmpty())
+        return {};
+
+    QUrl url(QStringLiteral("https://openlibrary.org/search.json"));
+    QUrlQuery query;
+    if (!name.isEmpty())
+        query.addQueryItem(QStringLiteral("title"), QString::fromLatin1(QUrl::toPercentEncoding(name)));
+    if (!writer.isEmpty())
+        query.addQueryItem(QStringLiteral("author"), QString::fromLatin1(QUrl::toPercentEncoding(writer)));
+    query.addQueryItem(QStringLiteral("fields"), QStringLiteral("title,author_name"));
+    query.addQueryItem(QStringLiteral("limit"), QStringLiteral("8"));
+    url.setQuery(query);
+    return url;
+}
+
+BookSearchResult parseBookSearchResponse(const QByteArray &json)
+{
+    const auto docs = QJsonDocument::fromJson(json).object().value(QStringLiteral("docs"));
+    if (!docs.isArray())
+        return {};
+    if (docs.toArray().isEmpty())
+        return {BookSearchStatus::NotFound, {}};
+
+    QList<BookSearchHit> matches;
+    for (const auto doc : docs.toArray()) {
+        const auto object = doc.toObject();
+        const auto title = usableText(object.value(QStringLiteral("title")));
+        if (title.isEmpty())
+            continue;
+        const auto author = usableAuthors(object.value(QStringLiteral("author_name")).toArray());
+        const auto duplicate = std::any_of(matches.cbegin(), matches.cend(), [&](const BookSearchHit &hit) {
+            return hit.title == title && hit.author == author;
+        });
+        if (!duplicate)
+            matches.append({title, author});
+        if (matches.size() == 8)
+            break;
+    }
+    return {matches.isEmpty() ? BookSearchStatus::InvalidResponse : BookSearchStatus::Found, matches};
 }

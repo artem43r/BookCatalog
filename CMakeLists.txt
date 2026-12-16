@@ -49,6 +49,16 @@ if(BUILD_TESTING)
     target_link_libraries(BookLookupTests PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME BookLookupTests COMMAND BookLookupTests)
     set_tests_properties(BookLookupTests PROPERTIES TIMEOUT 30)
+
+    qt_add_executable(BookLookupUiTests tests/tst_booklookupui.cpp
+        src/windows/catalogbooklookup.cpp src/windows/catalogbooklookup.h
+        src/windows/catalogbooklookupui.cpp src/windows/catalogbooklookupui.h)
+    target_include_directories(BookLookupUiTests PRIVATE src/windows)
+    target_link_libraries(BookLookupUiTests PRIVATE Qt6::Widgets Qt6::Network Qt6::Test)
+    add_test(NAME BookLookupUiTests COMMAND BookLookupUiTests)
+    set_tests_properties(BookLookupUiTests PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        TIMEOUT 30)
 endif()
 
 install(TARGETS BookCatalog RUNTIME DESTINATION bin)
