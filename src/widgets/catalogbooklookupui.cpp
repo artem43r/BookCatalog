@@ -22,6 +22,7 @@
 #include <optional>
 
 namespace {
+// Keeps Enter in the ISBN field from submitting the entire form.
 class IsbnLineEdit final : public QLineEdit
 {
 public:

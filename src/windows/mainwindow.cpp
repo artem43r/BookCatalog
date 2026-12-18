@@ -1,4 +1,8 @@
 #include "mainwindow.h"
+#include "catalogstorage.h"
+#include "catalogjson.h"
+#include "catalogfilter.h"
+#include "genrechart.h"
 #include "catalogsync.h"
 #include "catalogbooklookupui.h"
 #include "cataloglog.h"
@@ -14,7 +18,6 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QHeaderView>
-#include <QSortFilterProxyModel>
 #include <QRegularExpression>
 #include <QSignalBlocker>
 #include <QCloseEvent>
@@ -23,7 +26,6 @@
 #include <QSet>
 #include <QSqlDatabase>
 #include <QSqlError>
-#include <QSqlQuery>
 #include <QSqlTableModel>
 #include <QStandardPaths>
 #include <QTableView>
@@ -33,9 +35,6 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFileDialog>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QSaveFile>
 #include <QFutureWatcher>
 #include <QProgressDialog>
@@ -48,7 +47,6 @@
 #include <QKeySequence>
 #include <QGroupBox>
 #include <QLabel>
-#include <QPainter>
 #include <QLineEdit>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -58,89 +56,6 @@
 #include <QToolBar>
 #include <QVBoxLayout>
 #include <QWidget>
-
-class CatalogFilter : public QSortFilterProxyModel
-{
-public:
-    using QSortFilterProxyModel::QSortFilterProxyModel;
-
-    void setGenre(const QString &genre)
-    {
-        m_genre = genre;
-        invalidate();
-    }
-
-protected:
-    bool filterAcceptsRow(int row, const QModelIndex &parent) const override
-    {
-        const auto genre = sourceModel()->index(row, 2, parent).data().toString();
-        if (!m_genre.isEmpty() && genre != m_genre)
-            return false;
-        const auto query = filterRegularExpression();
-        for (int column = 0; column < 3; ++column) {
-            if (query.match(sourceModel()->index(row, column, parent).data().toString()).hasMatch())
-                return true;
-        }
-        return false;
-    }
-
-private:
-    QString m_genre;
-};
-
-class GenreChart : public QWidget
-{
-public:
-    explicit GenreChart(QAbstractItemModel *model, QWidget *parent)
-        : QWidget(parent), m_model(model)
-    {
-        setMinimumHeight(130);
-        const auto redraw = [this] { update(); };
-        connect(model, &QAbstractItemModel::dataChanged, this, redraw);
-        connect(model, &QAbstractItemModel::rowsInserted, this, redraw);
-        connect(model, &QAbstractItemModel::rowsRemoved, this, redraw);
-        connect(model, &QAbstractItemModel::modelReset, this, redraw);
-    }
-
-protected:
-    void paintEvent(QPaintEvent *) override
-    {
-        QPainter painter(this);
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(palette().color(QPalette::WindowText));
-        painter.drawText(8, 18, tr("Книги по жанрам"));
-
-        QMap<QString, int> counts;
-        int maximum = 1;
-        for (int row = 0; row < m_model->rowCount(); ++row) {
-            const QString genre = m_model->index(row, 2).data().toString();
-            maximum = qMax(maximum, ++counts[genre]);
-        }
-        if (counts.isEmpty()) {
-            painter.drawText(8, 42, tr("Нет книг"));
-            return;
-        }
-
-        const int shown = qMin(5, int(counts.size()));
-        const int lineHeight = (height() - 28) / shown;
-        const int barStart = width() / 3;
-        const int barWidth = qMax(1, width() - barStart - 45);
-        int row = 0;
-        for (auto it = counts.cbegin(); it != counts.cend() && row < shown; ++it, ++row) {
-            const int y = 24 + row * lineHeight;
-            painter.drawText(QRect(8, y, barStart - 14, lineHeight), Qt::AlignVCenter,
-                             fontMetrics().elidedText(it.key(), Qt::ElideRight, barStart - 14));
-            const int span = qMax(2, barWidth * it.value() / maximum);
-            painter.fillRect(QRect(barStart, y + 3, span, lineHeight - 6),
-                             palette().brush(QPalette::Highlight));
-            painter.drawText(QRect(barStart + span + 5, y, 35, lineHeight),
-                             Qt::AlignVCenter, QString::number(it.value()));
-        }
-    }
-
-private:
-    QAbstractItemModel *m_model;
-};
 
 MainWindow::MainWindow(QWidget *parent, const QString &databasePath)
     : QMainWindow(parent)
@@ -382,16 +297,14 @@ void MainWindow::createModel(const QString &databasePath)
         db.setDatabaseName(path);
     const bool opened = directoryReady && db.open();
     const bool firstUse = opened && !db.tables().contains(QStringLiteral("books"));
-    QSqlQuery schema(db);
-    const bool ready = opened && schema.exec(QStringLiteral(
-        "CREATE TABLE IF NOT EXISTS books (title TEXT NOT NULL, author TEXT NOT NULL, "
-        "genre TEXT NOT NULL, rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5), "
-        "id INTEGER PRIMARY KEY)"));
+    const auto schema = opened ? CatalogStorage::ensureSchema(db)
+                               : CatalogStorage::Result{CatalogStorage::Status::DatabaseError, db.lastError().text()};
+    const bool ready = schema.status == CatalogStorage::Status::Ok;
     auto *model = new QSqlTableModel(this, db);
     m_books = model;
     if (!ready) {
         qCritical("Не удалось открыть хранилище SQLite");
-        const QString detail = opened ? schema.lastError().text() : db.lastError().text();
+        const QString detail = schema.error;
         QMessageBox::critical(this, tr("Хранилище недоступно"),
                               tr("Не удалось открыть базу каталога. %1").arg(detail));
         return;
@@ -440,64 +353,26 @@ bool MainWindow::appendBooks(const QList<Book> &books)
     return writeBooks(books);
 }
 
+// Keep storage errors visible in the UI and refresh after a stale edit.
 bool MainWindow::writeBooks(const QList<Book> &books, std::optional<qint64> bookId)
 {
     if (books.isEmpty())
         return true;
-    Q_ASSERT(m_books);
-    for (const auto &book : books) {
-        if (!BookValidation::isValid(book)) {
-            qWarning("Проверка полей книги не пройдена");
-            QMessageBox::warning(this,tr("Проверьте поля"),tr("Нужны название, автор и жанр в одну строку, рейтинг от 1 до 5."));
-            return false;
-        }
-    }
-    auto db = static_cast<QSqlTableModel *>(m_books)->database();
-    if (!db.transaction()) {
-        qWarning() << "Ошибка транзакции:" << db.lastError().text();
-        QMessageBox::warning(this, tr("Ошибка записи"), db.lastError().text());
-        return false;
-    }
-
-    QSqlQuery write(db);
-    const bool prepared = write.prepare(!bookId
-        ? QStringLiteral("INSERT INTO books(title, author, genre, rating) VALUES(?, ?, ?, ?)")
-        : QStringLiteral("UPDATE books SET title=?, author=?, genre=?, rating=? WHERE id=?"));
-    if (!prepared) {
-        db.rollback();
-        QMessageBox::warning(this, tr("Ошибка запроса"), write.lastError().text());
-        return false;
-    }
-
-    for (const Book &book : books) {
-        write.bindValue(0, book.title);
-        write.bindValue(1, book.author);
-        write.bindValue(2, book.genre);
-        write.bindValue(3, book.rating);
-        if (bookId)
-            write.bindValue(4, QVariant::fromValue(*bookId));
-        if (!write.exec()) {
-            db.rollback();
-            qWarning() << "Ошибка сохранения:" << write.lastError().text();
-            QMessageBox::warning(this, tr("Ошибка сохранения"), write.lastError().text());
-            return false;
-        }
-        if (bookId && write.numRowsAffected() != 1) {
-            db.rollback();
+    const auto result = CatalogStorage::writeBooks(
+        static_cast<QSqlTableModel *>(m_books)->database(), books, bookId);
+    using Status = CatalogStorage::Status;
+    if (result.status != Status::Ok) {
+        qWarning() << "SQLite write failed:" << result.error;
+        if (result.status == Status::MissingBook)
             reloadBooks();
-            QMessageBox::warning(this, tr("Ошибка сохранения"), tr("Этой книги больше нет в каталоге."));
-            return false;
-        }
-    }
-
-    if (!db.commit()) {
-        const QString error = db.lastError().text();
-        db.rollback();
-        QMessageBox::warning(this, tr("Ошибка транзакции"), error);
+        const QString detail = result.status == Status::MissingBook
+            ? tr("Этой книги больше нет в каталоге.")
+            : result.error;
+        QMessageBox::warning(this, tr("Ошибка сохранения"), detail);
         return false;
     }
     reloadBooks();
-    qInfo() << "Сохранены книги:" << books.size();
+    qInfo() << "Books stored:" << books.size();
     return true;
 }
 
@@ -573,17 +448,17 @@ void MainWindow::deleteSelected()
     if (QMessageBox::question(this, tr("Удаление"), tr("Удалить выбранную книгу?")) != QMessageBox::Yes)
         return;
 
-    QSqlQuery query(static_cast<QSqlTableModel *>(m_books)->database());
-    query.prepare(QStringLiteral("DELETE FROM books WHERE id = ?"));
-    query.addBindValue(id);
-    if (!query.exec()) {
-        qWarning() << "Ошибка удаления:" << query.lastError().text();
-        QMessageBox::warning(this, tr("Ошибка удаления"), query.lastError().text());
-        return;
-    }
-    if (query.numRowsAffected() != 1) {
-        reloadBooks();
-        QMessageBox::warning(this, tr("Ошибка удаления"), tr("Этой книги больше нет в каталоге."));
+    const auto result = CatalogStorage::deleteBook(
+        static_cast<QSqlTableModel *>(m_books)->database(), id.toLongLong());
+    using Status = CatalogStorage::Status;
+    if (result.status != Status::Ok) {
+        qWarning() << "SQLite delete failed:" << result.error;
+        if (result.status == Status::MissingBook)
+            reloadBooks();
+        const QString detail = result.status == Status::MissingBook
+            ? tr("Этой книги больше нет в каталоге.")
+            : result.error;
+        QMessageBox::warning(this, tr("Ошибка удаления"), detail);
         return;
     }
     reloadBooks();
@@ -709,13 +584,11 @@ void MainWindow::exportJson()
                                                      tr("JSON (*.json)"));
     if (path.isEmpty())
         return;
-    QJsonArray rows;
-    for (int row = 0; row < m_books->rowCount(); ++row) {
-        const Book book = bookAt(row);
-        rows.append(QJsonObject{{"title", book.title}, {"author", book.author},
-                                {"genre", book.genre}, {"rating", book.rating}});
-    }
-    const QByteArray contents = QJsonDocument(QJsonObject{{"version", 1}, {"books", rows}}).toJson();
+    QList<Book> books;
+    books.reserve(m_books->rowCount());
+    for (int row = 0; row < m_books->rowCount(); ++row)
+        books.append(bookAt(row));
+    const QByteArray contents = CatalogJson::encode(books);
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly) || file.write(contents) != contents.size() || !file.commit()) {
         QMessageBox::warning(this, tr("Ошибка экспорта"), file.errorString());
@@ -735,29 +608,16 @@ void MainWindow::importJson()
         QMessageBox::warning(this, tr("Ошибка чтения"), file.errorString());
         return;
     }
-    QJsonParseError error;
-    const auto document = QJsonDocument::fromJson(file.readAll(), &error);
-    const auto object = document.object();
-    const auto rows = object.value("books");
-    if (error.error != QJsonParseError::NoError || object.value("version").toInt() != 1
-        || !rows.isArray()) {
-        QMessageBox::warning(this, tr("Ошибка формата"), tr("Ожидается JSON каталога версии 1."));
+    const auto decoded = CatalogJson::decode(file.readAll());
+    if (decoded.status != CatalogJson::Status::Ok) {
+        const QString detail = decoded.status == CatalogJson::Status::InvalidBook
+            ? tr("Проверьте книгу №%1.").arg(decoded.failedRow)
+            : tr("Ожидается JSON каталога версии 1.");
+        QMessageBox::warning(this, tr("Ошибка формата"), detail);
         return;
     }
-    QList<Book> books;
-    for (const auto &row : rows.toArray()) {
-        const auto item = row.toObject();
-        const Book book{item.value("title").toString().trimmed(), item.value("author").toString().trimmed(),
-                        item.value("genre").toString().trimmed(), item.value("rating").toInt()};
-        if (book.title.isEmpty() || book.author.isEmpty() || book.genre.isEmpty()
-            || book.rating < 1 || book.rating > 5) {
-            QMessageBox::warning(this, tr("Ошибка формата"), tr("Проверьте книгу №%1.").arg(books.size() + 1));
-            return;
-        }
-        books.append(book);
-    }
-    if (appendBooks(books))
-        showTemporaryStatus(tr("Импортировано книг: %1").arg(books.size()), 4500);
+    if (appendBooks(decoded.books))
+        showTemporaryStatus(tr("Импортировано книг: %1").arg(decoded.books.size()), 4500);
 }
 
 // CSV с двойными кавычками: запятые внутри поля не разделяют колонки.

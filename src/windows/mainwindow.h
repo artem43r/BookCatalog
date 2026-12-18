@@ -14,6 +14,7 @@ class QAbstractItemModel;
 class CatalogFilter;
 class QTableView;
 
+// Owns the catalog window, dialogs and user-facing actions.
 class MainWindow : public QMainWindow
 {
     Q_OBJECT

@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "catalogjson.h"
 
 #include <QAction>
 #include <QApplication>
@@ -275,6 +276,33 @@ private slots:
                                nullptr, table, staleIndex, &warning));
         QVERIFY(!warning.isEmpty());
         QCOMPARE(model->rowCount(), baseline - 1);
+    }
+
+    void jsonRoundTripRejectsWholeInvalidBatch()
+    {
+        const QList<Book> books = {{QStringLiteral("  Book of stars  "),
+                                    QStringLiteral("Ada, Bob"), QStringLiteral("Science"), 5},
+                                   {QStringLiteral("Another book"), QStringLiteral("Author"),
+                                    QStringLiteral("Fiction"), 1}};
+        auto decoded = CatalogJson::decode(CatalogJson::encode(books));
+        QVERIFY(decoded.status == CatalogJson::Status::Ok);
+        QCOMPARE(decoded.books.size(), books.size());
+        for (qsizetype i = 0; i < books.size(); ++i) {
+            QCOMPARE(decoded.books.at(i).title, books.at(i).title);
+            QCOMPARE(decoded.books.at(i).author, books.at(i).author);
+            QCOMPARE(decoded.books.at(i).genre, books.at(i).genre);
+            QCOMPARE(decoded.books.at(i).rating, books.at(i).rating);
+        }
+        auto doc = QJsonDocument::fromJson(CatalogJson::encode(books)).object();
+        auto rows = doc.value(QStringLiteral("books")).toArray();
+        auto invalid = rows.at(1).toObject();
+        invalid.insert(QStringLiteral("rating"), 3.5);
+        rows.replace(1, invalid);
+        doc.insert(QStringLiteral("books"), rows);
+        decoded = CatalogJson::decode(QJsonDocument(doc).toJson());
+        QVERIFY(decoded.status == CatalogJson::Status::InvalidBook);
+        QCOMPARE(decoded.failedRow, qsizetype(2));
+        QVERIFY(decoded.books.isEmpty());
     }
 
     void exportsFullCatalogToJson()

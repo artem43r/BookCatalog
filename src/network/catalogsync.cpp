@@ -16,7 +16,7 @@
 #include <QUuid>
 
 namespace {
-constexpr int Limit = 1200;
+constexpr int MAX_DATAGRAM_BYTES = 1200;
 QByteArray key(const Book &b)
 {
     return QJsonDocument(QJsonArray{b.title,b.author,b.genre,b.rating}).toJson(QJsonDocument::Compact);
@@ -66,7 +66,7 @@ void syncCatalog(QWidget *parent, const QList<Book> &books,
         for (const auto &b : books) rows.append(QJsonArray{b.title,b.author,b.genre,b.rating});
         const auto bytes = QJsonDocument(QJsonObject{{"type","book-catalog"},{"sender",sender},
             {"revision",++revision},{"books",rows}}).toJson(QJsonDocument::Compact);
-        if (bytes.size() > Limit) {
+        if (bytes.size() > MAX_DATAGRAM_BYTES) {
             status.setText(QObject::tr("Снимок больше 1200 байт. Для большого каталога используйте экспорт."));
             return;
         }
@@ -75,7 +75,7 @@ void syncCatalog(QWidget *parent, const QList<Book> &books,
     });
     QObject::connect(&socket, &QUdpSocket::readyRead, &d, [&] {
         while (socket.hasPendingDatagrams()) {
-            if (socket.pendingDatagramSize() > Limit) { socket.readDatagram(nullptr, 0); continue; }
+            if (socket.pendingDatagramSize() > MAX_DATAGRAM_BYTES) { socket.readDatagram(nullptr, 0); continue; }
             QByteArray bytes(int(socket.pendingDatagramSize()), Qt::Uninitialized);
             if (socket.readDatagram(bytes.data(), bytes.size()) < 0) continue;
             const auto o = QJsonDocument::fromJson(bytes).object();

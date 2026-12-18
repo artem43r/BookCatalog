@@ -73,14 +73,14 @@ cd "$HOME/bookcatalog-lr18-search/BookCatalog-Linux"
 | --- | --- |
 | [`src/main.cpp`](../src/main.cpp) | Точка входа, имена программы и организации, установка журнала Qt. |
 | [`src/windows/mainwindow.h`](../src/windows/mainwindow.h), [`mainwindow.cpp`](../src/windows/mainwindow.cpp) | Окно и действия, SQLite, поиск, диаграмма жанров и файловый обмен. |
-| [`src/windows/bookvalidation.h`](../src/windows/bookvalidation.h) | `Book` и общая проверка обязательных полей и диапазона рейтинга. |
+| [`src/models/bookvalidation.h`](../src/models/bookvalidation.h) | `Book` и общая проверка обязательных полей и диапазона рейтинга. |
 | [`tests/tst_bookcatalog.cpp`](../tests/tst_bookcatalog.cpp) | Qt Test: проверка полей, виджетов и SQLite во временной базе. |
-| [`src/windows/catalogsync.cpp`](../src/windows/catalogsync.cpp) | Диалог и обмен небольшими снимками каталога по UDP. |
-| [`src/windows/catalogbooklookup.cpp`](../src/windows/catalogbooklookup.cpp) | Проверка запросов и разбор ответа [Open Library Search API](https://openlibrary.org/dev/docs/api/search). |
-| [`src/windows/catalogbooklookupui.cpp`](../src/windows/catalogbooklookupui.cpp) | Режимы поиска, показ результата, асинхронный HTTPS и подстановка выбранных данных в форму. |
+| [`src/network/catalogsync.cpp`](../src/network/catalogsync.cpp) | Диалог и обмен небольшими снимками каталога по UDP. |
+| [`src/api/catalogbooklookup.cpp`](../src/api/catalogbooklookup.cpp) | Проверка запросов и разбор ответа [Open Library Search API](https://openlibrary.org/dev/docs/api/search). |
+| [`src/widgets/catalogbooklookupui.cpp`](../src/widgets/catalogbooklookupui.cpp) | Режимы поиска, показ результата, асинхронный HTTPS и подстановка выбранных данных в форму. |
 | [`tests/tst_booklookup.cpp`](../tests/tst_booklookup.cpp) | Проверки ввода, ISBN и разбора ответов Open Library без сети. |
 | [`tests/tst_booklookupui.cpp`](../tests/tst_booklookupui.cpp) | Qt Test: проверка формы, выбора и отмены на локальных ответах. |
-| [`src/windows/cataloglog.cpp`](../src/windows/cataloglog.cpp) | Форматирование записей Qt, файл UTF-8 `log.txt`; при недоступном файле — вывод в `stderr`. |
+| [`src/core/cataloglog.cpp`](../src/core/cataloglog.cpp) | Форматирование записей Qt, файл UTF-8 `log.txt`; при недоступном файле — вывод в `stderr`. |
 | [`src/windows/catalogplatform.cpp`](../src/windows/catalogplatform.cpp) | Системные пути, Windows-трей, Linux D-Bus и запасной вывод уведомлений. |
 | [`resources/`](../resources/) | Иконка и QSS. Текущая сборка включает их через `qt_add_resources()` в CMake. |
 

@@ -7,11 +7,14 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(catalog_sources
+    src/models/catalogfilter.h src/models/bookvalidation.h src/widgets/genrechart.h
+    src/core/catalogjson.cpp src/core/catalogjson.h
+    src/storage/catalogstorage.cpp src/storage/catalogstorage.h
     src/windows/mainwindow.cpp src/windows/mainwindow.h
-    src/windows/catalogsync.cpp src/windows/catalogsync.h
-    src/windows/catalogbooklookup.cpp src/windows/catalogbooklookup.h
-    src/windows/catalogbooklookupui.cpp src/windows/catalogbooklookupui.h
-    src/windows/cataloglog.cpp src/windows/cataloglog.h
+    src/network/catalogsync.cpp src/network/catalogsync.h
+    src/api/catalogbooklookup.cpp src/api/catalogbooklookup.h
+    src/widgets/catalogbooklookupui.cpp src/widgets/catalogbooklookupui.h
+    src/core/cataloglog.cpp src/core/cataloglog.h
     src/windows/catalogplatform.cpp src/windows/catalogplatform.h)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -19,7 +22,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 
 function(configure_catalog_target target)
-    target_include_directories(${target} PRIVATE src/windows)
+    target_include_directories(${target} PRIVATE src/windows src/core src/storage src/models src/widgets src/network src/api)
     target_compile_definitions(${target} PRIVATE QT_MESSAGELOGCONTEXT)
     target_link_libraries(${target} PRIVATE Qt6::Widgets Qt6::Concurrent Qt6::Sql Qt6::Network)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -44,16 +47,16 @@ if(BUILD_TESTING)
         TIMEOUT 60)
 
     qt_add_executable(BookLookupTests tests/tst_booklookup.cpp
-        src/windows/catalogbooklookup.cpp src/windows/catalogbooklookup.h)
-    target_include_directories(BookLookupTests PRIVATE src/windows)
+        src/api/catalogbooklookup.cpp src/api/catalogbooklookup.h)
+    target_include_directories(BookLookupTests PRIVATE src/api)
     target_link_libraries(BookLookupTests PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME BookLookupTests COMMAND BookLookupTests)
     set_tests_properties(BookLookupTests PROPERTIES TIMEOUT 30)
 
     qt_add_executable(BookLookupUiTests tests/tst_booklookupui.cpp
-        src/windows/catalogbooklookup.cpp src/windows/catalogbooklookup.h
-        src/windows/catalogbooklookupui.cpp src/windows/catalogbooklookupui.h)
-    target_include_directories(BookLookupUiTests PRIVATE src/windows)
+        src/api/catalogbooklookup.cpp src/api/catalogbooklookup.h
+        src/widgets/catalogbooklookupui.cpp src/widgets/catalogbooklookupui.h)
+    target_include_directories(BookLookupUiTests PRIVATE src/api src/widgets)
     target_link_libraries(BookLookupUiTests PRIVATE Qt6::Widgets Qt6::Network Qt6::Test)
     add_test(NAME BookLookupUiTests COMMAND BookLookupUiTests)
     set_tests_properties(BookLookupUiTests PROPERTIES
