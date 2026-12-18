@@ -118,6 +118,21 @@ private slots:
         QCOMPARE(result.title, title);
         QCOMPARE(result.author, author);
     }
+    // The shared endpoint keeps the ISBN query and its exact-match response fields intact.
+    void makeIsbnSearchUrlKeepsRequestContract()
+    {
+        const auto url = makeIsbnSearchUrl(QStringLiteral("9780141439518"));
+        QCOMPARE(url.scheme(), QStringLiteral("https"));
+        QCOMPARE(url.host(), QStringLiteral("openlibrary.org"));
+        QCOMPARE(url.path(), QStringLiteral("/search.json"));
+        const QUrlQuery query(url);
+        QCOMPARE(query.queryItemValue(QStringLiteral("q"), QUrl::FullyDecoded),
+                 QStringLiteral("isbn:9780141439518"));
+        QCOMPARE(query.queryItemValue(QStringLiteral("fields")),
+                 QStringLiteral("title,author_name,isbn"));
+        QCOMPARE(query.queryItemValue(QStringLiteral("limit")), QStringLiteral("3"));
+    }
+
     // Verify title and author are encoded separately in the HTTPS query.
     void makeTextSearchUrl()
     {

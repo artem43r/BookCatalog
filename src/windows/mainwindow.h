@@ -29,6 +29,9 @@ protected:
     void closeEvent(QCloseEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
 
+private:
+    static constexpr int NEW_BOOK_ROW = -1;
+
 private slots:
     void clearForm();
     void deleteSelected();
@@ -38,7 +41,7 @@ private slots:
     void exportJson();
     void importCsv();
     void exportCsv();
-    void editBook(int sourceRow = -1, bool focusIsbn = false);
+    void editBook(int sourceRow = NEW_BOOK_ROW, bool focusIsbn = false);
     void showAbout();
 
 private:

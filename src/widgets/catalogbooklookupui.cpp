@@ -16,7 +16,6 @@
 #include <QNetworkReply>
 #include <QPushButton>
 #include <QTimer>
-#include <QUrlQuery>
 #include <QVBoxLayout>
 #include <functional>
 #include <memory>
@@ -32,7 +31,6 @@ constexpr int HTTP_TOO_MANY_REQUESTS = 429;
 constexpr int RESULT_DIALOG_WIDTH = 540;
 constexpr int RESULT_DIALOG_HEIGHT = 310;
 constexpr int ISBN_FIELD_MIN_WIDTH = 140;
-constexpr int ISBN_RESULT_LIMIT = 3;
 constexpr int NO_RESULT_ROW = -1;
 constexpr int ISBN_INPUT_STRETCH = 1;
 
@@ -179,18 +177,6 @@ void lookupWithCache(QNetworkAccessManager *network, QDialog *dialog,
             remember(cacheKey, result);
         show(result);
     });
-}
-
-// Scope the search to a few editions and return the ISBNs needed for exact matching.
-QUrl makeIsbnSearchUrl(const QString &isbn)
-{
-    QUrl url(QStringLiteral("https://openlibrary.org/search.json"));
-    QUrlQuery query;
-    query.addQueryItem(QStringLiteral("q"), QStringLiteral("isbn:") + isbn);
-    query.addQueryItem(QStringLiteral("fields"), QStringLiteral("title,author_name,isbn"));
-    query.addQueryItem(QStringLiteral("limit"), QString::number(ISBN_RESULT_LIMIT));
-    url.setQuery(query);
-    return url;
 }
 
 // Only return a result when the user explicitly confirms a selection.

@@ -200,7 +200,7 @@ void MainWindow::createMenus()
     auto *service=menuBar()->addMenu(tr("Сервис"));
     auto *bookSearch = service->addAction(tr("Найти по названию или автору…"), this, [this] { editBook(); });
     bookSearch->setObjectName(QStringLiteral("bookSearchAction"));
-    auto *bookLookup = service->addAction(tr("Найти книгу по ISBN…"), this, [this] { editBook(-1, true); });
+    auto *bookLookup = service->addAction(tr("Найти книгу по ISBN…"), this, [this] { editBook(NEW_BOOK_ROW, true); });
     bookLookup->setObjectName(QStringLiteral("bookLookupAction"));
     service->addAction(tr("Открыть журнал…"), this, [this] {
         if(!QDesktopServices::openUrl(QUrl::fromLocalFile(catalogLogPath())))
