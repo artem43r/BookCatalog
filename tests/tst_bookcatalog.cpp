@@ -350,6 +350,49 @@ private slots:
         QCOMPARE(table->model()->rowCount(), initialCount);
     }
 
+    // CSV quoting and TSV worker imports use the same validated book fields.
+    void importsQuotedCsvAndBackgroundTsv()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        MainWindow window(nullptr, dir.filePath(QStringLiteral("text-import.sqlite")));
+        auto *table = window.findChild<QTableView *>(QStringLiteral("catalogTable"));
+        auto *search = window.findChild<QLineEdit *>(QStringLiteral("catalogSearch"));
+        QVERIFY(table && search);
+        const int baseline = table->model()->rowCount();
+        const auto importFile = [&](const QString &fileName, const QByteArray &contents,
+                                    const char *slot) {
+            QFile fixture(dir.filePath(fileName));
+            if (!fixture.open(QIODevice::WriteOnly) || fixture.write(contents) != contents.size())
+                return false;
+            fixture.close();
+            bool selected = false;
+            QTimer::singleShot(0, &window, [&] {
+                auto *dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+                if (!dialog)
+                    return;
+                dialog->setDirectory(dir.path());
+                dialog->selectFile(fileName);
+                selected = QMetaObject::invokeMethod(dialog, "accept", Qt::DirectConnection);
+            });
+            return QMetaObject::invokeMethod(&window, slot, Qt::DirectConnection) && selected;
+        };
+        QVERIFY(importFile(QStringLiteral("sample.csv"),
+                           "title,author,genre,rating\r\n\"CSV check, \"\"quoted\"\"\",Writer,Drama,4\r\n",
+                           "importCsv"));
+        QCOMPARE(table->model()->rowCount(), baseline + 1);
+        QVERIFY(importFile(QStringLiteral("sample.tsv"), "TSV check\tOther Writer\tDrama\t2",
+                           "importText"));
+        QTRY_COMPARE(table->model()->rowCount(), baseline + 2);
+        search->setText(QStringLiteral("CSV check"));
+        QCOMPARE(table->model()->rowCount(), 1);
+        QCOMPARE(table->model()->index(0, 0).data().toString(),
+                 QStringLiteral("CSV check, \"quoted\""));
+        search->setText(QStringLiteral("TSV check"));
+        QCOMPARE(table->model()->rowCount(), 1);
+        QCOMPARE(table->model()->index(0, 3).data().toInt(), 2);
+    }
+
     void jsonRoundTripRejectsWholeInvalidBatch()
     {
         const QList<Book> books = {{QStringLiteral("  Book of stars  "),
