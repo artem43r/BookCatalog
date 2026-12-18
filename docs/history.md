@@ -1,6 +1,23 @@
 # История BookCatalog
 
-Ниже приведены этапы ветки `lab-stages` до добавления поиска по названию и автору (`ec01ddf`) включительно. Даты и названия взяты из Git. На исходной точке `2fb1d4a` было 23 коммита, без тегов. Подготовительные коммиты не имеют номера «ЛР1».
+Ниже приведены этапы ветки `lab-stages` до проверенной версии ЛР18 (`654a8bb`) включительно. Даты и названия взяты из Git. Подготовительные коммиты не имеют номера «ЛР1». Число коммитов отражает фактическую историю и различается между этапами.
+
+## Теги версий
+
+Теги `v0.1`–`v1.0` добавлены по итогам разработки и указывают на реальные контрольные точки. Это ретроспективная разметка: даты коммитов и состав этапов не изменялись, даты выдачи работ по этому списку не определяются.
+
+| Тег | Коммит | Что содержит этап |
+| --- | --- | --- |
+| [`v0.1`](https://github.com/artem43r/BookCatalog/tree/v0.1) | [`041d5c7`](https://github.com/artem43r/BookCatalog/commit/041d5c7) | Каркас Qt Widgets и инструкция запуска |
+| [`v0.2`](https://github.com/artem43r/BookCatalog/tree/v0.2) | [`193878e`](https://github.com/artem43r/BookCatalog/commit/193878e) | Главное окно каталога и дерево виджетов |
+| [`v0.3`](https://github.com/artem43r/BookCatalog/tree/v0.3) | [`69630ab`](https://github.com/artem43r/BookCatalog/commit/69630ab) | Адаптивная форма и строка состояния |
+| [`v0.4`](https://github.com/artem43r/BookCatalog/tree/v0.4) | [`5325531`](https://github.com/artem43r/BookCatalog/commit/5325531) | Модель каталога и редактирование |
+| [`v0.5`](https://github.com/artem43r/BookCatalog/tree/v0.5) | [`44eafbe`](https://github.com/artem43r/BookCatalog/commit/44eafbe) | Диаграмма жанров, горячие клавиши и темы |
+| [`v0.6`](https://github.com/artem43r/BookCatalog/tree/v0.6) | [`1a87d6f`](https://github.com/artem43r/BookCatalog/commit/1a87d6f) | Фоновый импорт и обмен JSON |
+| [`v0.7`](https://github.com/artem43r/BookCatalog/tree/v0.7) | [`4751b56`](https://github.com/artem43r/BookCatalog/commit/4751b56) | Хранение в SQLite |
+| [`v0.8`](https://github.com/artem43r/BookCatalog/tree/v0.8) | [`2d93b52`](https://github.com/artem43r/BookCatalog/commit/2d93b52) | UDP, асинхронный сетевой запрос и CSV |
+| [`v0.9`](https://github.com/artem43r/BookCatalog/tree/v0.9) | [`2fb1d4a`](https://github.com/artem43r/BookCatalog/commit/2fb1d4a) | Release-сборка CMake, валидация, лог и уведомления |
+| [`v1.0`](https://github.com/artem43r/BookCatalog/tree/v1.0) | [`654a8bb`](https://github.com/artem43r/BookCatalog/commit/654a8bb) | Версия ЛР18 с Open Library и проверками на Windows и Ubuntu |
 
 ## Подготовительный этап
 
@@ -49,6 +66,8 @@
 | 2026-12-17 | `20f64a822288d335c600da798c9ff0e61ebf00ec` | Lab 18: keep ISBN Enter separate from Save |
 | 2026-12-17 | `a8d154e74c4c0789ede1a4951c6e06da128a92d4` | Lab 18: document verified ISBN checks and screenshots |
 | 2026-12-17 | `ec01ddffcca5bd55e996a2127ff39b591524f185` | Lab 18: search Open Library by title and author |
+| 2026-12-17 | [`0d1efaf`](https://github.com/artem43r/BookCatalog/commit/0d1efaf) | Lab 18: document Open Library text search |
+| 2026-12-17 | [`654a8bb`](https://github.com/artem43r/BookCatalog/commit/654a8bb) | Lab 18: document Linux portable verification |
 
 Команда для получения истории из Git:
 
