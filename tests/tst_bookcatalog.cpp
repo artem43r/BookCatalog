@@ -12,6 +12,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLineEdit>
+#include <QHeaderView>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
@@ -68,6 +69,7 @@ bool fillBookDialog(MainWindow &window, const Book &book, QAction *add,
 }
 }
 
+// Checks catalog workflows against temporary SQLite databases.
 class BookCatalogTest : public QObject
 {
     Q_OBJECT
@@ -276,6 +278,76 @@ private slots:
                                nullptr, table, staleIndex, &warning));
         QVERIFY(!warning.isEmpty());
         QCOMPARE(model->rowCount(), baseline - 1);
+    }
+
+    // Exercise repeated real header clicks and invalid saves against a disposable catalog.
+    void rapidClicksAndEmptyFormsKeepCatalogIntact()
+    {
+        constexpr int HEADER_CLICKS = 100;
+        constexpr int INVALID_SUBMITS = 10;
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto dbPath = dir.filePath(QStringLiteral("stress.sqlite"));
+        int initialCount = 0;
+        {
+            MainWindow window(nullptr, dbPath);
+            window.show();
+            auto *table = window.findChild<QTableView *>(QStringLiteral("catalogTable"));
+            auto *search = window.findChild<QLineEdit *>(QStringLiteral("catalogSearch"));
+            auto *add = window.findChild<QAction *>(QStringLiteral("newBookAction"));
+            auto *remove = window.findChild<QAction *>(QStringLiteral("deleteBookAction"));
+            QVERIFY(table && search && add && remove);
+            initialCount = table->model()->rowCount();
+            QVERIFY(initialCount > 0);
+            QCoreApplication::processEvents();
+            auto *header = table->horizontalHeader();
+            QList<int> visibleColumns;
+            for (int column = 0; column < header->count(); ++column) {
+                if (!header->isSectionHidden(column))
+                    visibleColumns.append(column);
+            }
+            QVERIFY(!visibleColumns.isEmpty());
+            for (int i = 0; i < HEADER_CLICKS; ++i) {
+                const int column = visibleColumns.at(i % visibleColumns.size());
+                const int x = header->sectionViewportPosition(column) + header->sectionSize(column) / 2;
+                QTest::mouseClick(header->viewport(), Qt::LeftButton, Qt::NoModifier,
+                                  QPoint(x, header->height() / 2), 0);
+                QCOMPARE(header->sortIndicatorSection(), column);
+                search->setText(QStringLiteral("No match in the stress test"));
+                QCOMPARE(table->model()->rowCount(), 0);
+                remove->trigger();
+                search->clear();
+                QCOMPARE(table->model()->rowCount(), initialCount);
+            }
+            for (int i = 0; i < INVALID_SUBMITS; ++i) {
+                bool warningSeen = false;
+                QTimer::singleShot(0, &window, [&] {
+                    auto *editor = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                    if (!editor)
+                        return;
+                    auto *buttons = editor->findChild<QDialogButtonBox *>();
+                    auto *save = buttons ? buttons->button(QDialogButtonBox::Save) : nullptr;
+                    if (save && save->isEnabled()) {
+                        QTimer::singleShot(0, editor, [&] {
+                            auto *warning = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+                            if (warning) {
+                                warningSeen = true;
+                                warning->accept();
+                            }
+                        });
+                        QTest::mouseClick(save, Qt::LeftButton);
+                    }
+                    editor->reject();
+                });
+                add->trigger();
+                QVERIFY(warningSeen);
+                QCOMPARE(table->model()->rowCount(), initialCount);
+            }
+        }
+        MainWindow reopened(nullptr, dbPath);
+        auto *table = reopened.findChild<QTableView *>(QStringLiteral("catalogTable"));
+        QVERIFY(table);
+        QCOMPARE(table->model()->rowCount(), initialCount);
     }
 
     void jsonRoundTripRejectsWholeInvalidBatch()
