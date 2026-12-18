@@ -11,7 +11,7 @@ namespace {
 constexpr int FORMAT_VERSION = 1;
 constexpr int INVALID_INTEGER = -1;
 constexpr qsizetype NO_FAILED_ROW = 0;
-// Centralize field names so writer and reader cannot drift apart.
+// Общие имена полей исключают расхождение между чтением и записью.
 constexpr QLatin1StringView VERSION_KEY("version");
 constexpr QLatin1StringView BOOKS_KEY("books");
 constexpr QLatin1StringView TITLE_KEY("title");
@@ -19,9 +19,9 @@ constexpr QLatin1StringView AUTHOR_KEY("author");
 constexpr QLatin1StringView GENRE_KEY("genre");
 constexpr QLatin1StringView RATING_KEY("rating");
 
-} // namespace
+} // анонимное пространство имён
 
-// Serialize visible fields in the versioned exchange schema, never database IDs.
+// Записываем видимые поля в формат обмена с номером версии, без ID из базы.
 QByteArray encode(const QList<Book> &books)
 {
     QJsonArray rows;
@@ -39,7 +39,7 @@ QByteArray encode(const QList<Book> &books)
     }).toJson();
 }
 
-// Validate the entire exchange file before returning any rows for insertion.
+// Проверяем весь файл, прежде чем передать записи на вставку.
 DecodeResult decode(const QByteArray &contents)
 {
     QJsonParseError error;
@@ -72,4 +72,4 @@ DecodeResult decode(const QByteArray &contents)
     return {Status::Ok, books, NO_FAILED_ROW};
 }
 
-} // namespace CatalogJson
+} // пространство имён CatalogJson

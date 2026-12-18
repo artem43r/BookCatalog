@@ -9,24 +9,24 @@
 
 namespace CatalogStorage {
 
-// Database operations return data, not dialogs, so the caller chooses how to show errors.
+// Операции базы возвращают результат, а оформление ошибок остаётся за вызывающим кодом.
 enum class Status { Ok, InvalidBook, MissingBook, DatabaseError };
 
-// The error text is supplied by Qt SQL on failure, not preformatted for a dialog.
+// При сбое возвращается исходный текст Qt SQL, без оформления для диалога.
 struct Result
 {
     Status status = Status::Ok;
     QString error;
 };
 
-// Ensure the existing connection has a usable books table without replacing it.
+// Убедиться, что в открытом соединении есть таблица books, не заменяя её.
 Result ensureSchema(QSqlDatabase db);
 
-// Insert the entire batch atomically, or update precisely one existing book by its stable ID.
+// Вставить весь пакет одной транзакцией или изменить одну книгу по её постоянному ID.
 Result writeBooks(QSqlDatabase db, const QList<Book> &books,
                   std::optional<qint64> bookId = std::nullopt);
 
-// Delete precisely one book; report a stale ID separately from a broken query.
+// Удалить одну книгу; отличать отсутствующий ID от ошибки SQL.
 Result deleteBook(QSqlDatabase db, qint64 id);
 
-} // namespace CatalogStorage
+} // пространство имён CatalogStorage

@@ -16,7 +16,7 @@ class CatalogFilter;
 class QTableView;
 namespace CatalogStorage { struct Result; }
 
-// Owns the catalog window, dialogs and user-facing actions.
+// Владеет окном каталога, диалогами и действиями интерфейса.
 class MainWindow : public QMainWindow
 {
     Q_OBJECT

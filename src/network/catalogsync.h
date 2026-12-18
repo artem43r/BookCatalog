@@ -5,6 +5,6 @@
 
 struct Book;
 class QWidget;
-// Run a UDP snapshot exchange on the local network; apply a validated batch once per revision.
+// Обменяться снимком по UDP в локальной сети и применить проверенный пакет один раз для каждой версии.
 void syncCatalog(QWidget *parent, const QList<Book> &books,
                  const std::function<bool(const QList<Book>&)> &apply);

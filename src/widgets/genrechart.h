@@ -7,7 +7,7 @@
 #include <QPainter>
 #include <QWidget>
 
-// Paints a compact, responsive count of books grouped by genre.
+// Рисует компактную диаграмму числа книг по жанрам, учитывая размер окна.
 class GenreChart : public QWidget
 {
 public:
@@ -27,7 +27,7 @@ public:
     static constexpr int COUNT_GAP = 5;
     static constexpr int COUNT_TEXT_WIDTH = 35;
 
-    // Repaint when changes to the source catalog alter the genre counts.
+    // Перерисовываем диаграмму при изменении числа книг в исходной модели.
     explicit GenreChart(QAbstractItemModel *model, QWidget *parent)
         : QWidget(parent), m_model(model)
     {
@@ -40,7 +40,7 @@ public:
     }
 
 protected:
-    // Scale each visible bar relative to the most frequent genre.
+    // Ширина столбика пропорциональна числу книг относительно самого частого жанра.
     void paintEvent(QPaintEvent *) override
     {
         QPainter painter(this);
@@ -69,7 +69,7 @@ protected:
             const int y = PLOT_TOP + row * lineHeight;
             painter.drawText(QRect(LEFT_INSET, y, labelWidth, lineHeight), Qt::AlignVCenter,
                              fontMetrics().elidedText(it.key(), Qt::ElideRight, labelWidth));
-            // Even the least common included genre should retain a visible bar.
+            // Даже самый редкий показанный жанр должен иметь видимый столбик.
             const int span = qMax(MIN_BAR_SPAN, barWidth * it.value() / maximum);
             const auto bar = QRect(barStart, y, span, lineHeight)
                                  .adjusted(0, BAR_VERTICAL_PADDING, 0, -BAR_VERTICAL_PADDING);

@@ -9,18 +9,18 @@ namespace CatalogJson {
 
 enum class Status { Ok, InvalidDocument, InvalidBook };
 
-// Contains validated records only; failures never expose a partial batch.
+// Возвращаются только проверенные записи; при ошибке частичный пакет не выдаётся.
 struct DecodeResult
 {
     Status status = Status::Ok;
     QList<Book> books;
-    qsizetype failedRow = 0; // 1-based when status is InvalidBook.
+    qsizetype failedRow = 0; // Номер строки с единицы при статусе InvalidBook.
 };
 
-// Version 1 exchanges visible fields, not transient SQLite row IDs.
+// Формат версии 1 передаёт поля книги, но не её внутренний ID в SQLite.
 QByteArray encode(const QList<Book> &books);
 
-// The entire document is validated before any rows are returned for persistence.
+// Документ проверяется целиком до передачи записей в хранилище.
 DecodeResult decode(const QByteArray &contents);
 
-} // namespace CatalogJson
+} // пространство имён CatalogJson

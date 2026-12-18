@@ -1,11 +1,11 @@
 /build-*/
 /dist/
-# Qt Creator / qmake
+# Файлы Qt Creator и qmake
 *.pro.user
 *.pro.user.*
 *.user
 
-# Build output
+# Результаты сборки
 build/
 debug/
 release/
@@ -23,7 +23,7 @@ qrc_*
 Makefile
 .qmake.stash
 
-# IDE / OS
+# Файлы среды разработки и ОС
 .vscode/
 .idea/
 .DS_Store

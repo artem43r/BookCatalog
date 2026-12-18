@@ -7,7 +7,7 @@
 
 enum class BookLookupStatus { Found, NotFound, InvalidResponse };
 
-// ISBN lookup permits a partial bibliographic record for an exact ISBN.
+// При точном совпадении ISBN допустима неполная библиографическая запись.
 struct BookLookupResult
 {
     BookLookupStatus status = BookLookupStatus::InvalidResponse;
@@ -15,12 +15,12 @@ struct BookLookupResult
     QString author;
 };
 
-// Strip display separators and validate the official ISBN checksum.
+// Удалить разделители и проверить контрольную сумму ISBN.
 QString normalizeBookIsbn(const QString &input);
-// Select only an edition whose ISBN exactly matches the normalized request.
+// Выбрать только издание с ISBN, точно совпадающим с нормализованным запросом.
 BookLookupResult parseBookLookupResponse(const QByteArray &json, const QString &isbn);
 
-// A distinct display choice in the text lookup dialog.
+// Один уникальный вариант для выбора в диалоге текстового поиска.
 struct BookSearchHit
 {
     QString title;
@@ -29,16 +29,16 @@ struct BookSearchHit
 
 enum class BookSearchStatus { Found, NotFound, InvalidResponse };
 
-// Search results in the API's original relevance order.
+// Результаты в исходном порядке релевантности, заданном API.
 struct BookSearchResult
 {
     BookSearchStatus status = BookSearchStatus::InvalidResponse;
     QList<BookSearchHit> matches;
 };
 
-// Return an empty URL for an empty query; encode title and author independently.
+// Для пустого запроса вернуть пустой URL; название и автора кодировать отдельно.
 QUrl makeBookSearchUrl(const QString &title, const QString &author);
-// Search a normalized ISBN and request the edition identifiers for exact matching.
+// Искать по нормализованному ISBN и запросить идентификаторы для точного сопоставления.
 QUrl makeIsbnSearchUrl(const QString &isbn);
-// Discard unusable results and duplicates without reordering valid matches.
+// Пропустить непригодные и повторяющиеся записи, не меняя порядок остальных.
 BookSearchResult parseBookSearchResponse(const QByteArray &json);

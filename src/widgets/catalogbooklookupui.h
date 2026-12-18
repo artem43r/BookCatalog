@@ -5,7 +5,7 @@ class QFormLayout;
 class QLineEdit;
 class QNetworkAccessManager;
 
-// Add optional Open Library autofill; the owner still controls saving the catalog entry.
+// Добавить автозаполнение из Open Library, не сохраняя запись без пользователя.
 void addBookLookupFields(QDialog *dialog, QFormLayout *layout,
                          QLineEdit *title, QLineEdit *author, bool focusIsbn,
                          QNetworkAccessManager *networkOverride = nullptr);

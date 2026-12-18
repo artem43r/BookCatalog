@@ -3,7 +3,7 @@
 #include "cataloglog.h"
 #include <QDebug>
 
-// Initialize application identity and logging before the main window opens SQLite.
+// Задаём имя приложения и включаем журнал до открытия SQLite главным окном.
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);

@@ -1,6 +1,6 @@
 #pragma once
 #include <QString>
-// Use the application's data directory rather than the current working directory.
+// Использовать каталог данных программы, а не текущую папку запуска.
 QString catalogLogPath();
-// Route Qt messages to the catalog log, with a stderr fallback.
+// Записывать сообщения Qt в журнал, а при сбое — в stderr.
 void installCatalogLog();

@@ -26,20 +26,20 @@ constexpr auto SNAPSHOT_TYPE = "book-catalog";
 constexpr auto DEFAULT_PEER_ADDRESS = "127.0.0.1";
 constexpr int NO_ACCEPTED_REVISION = 0;
 
-// Keep the wire format and the key used to deduplicate received books in sync.
+// Формат отправки и ключ поиска дублей используют один порядок полей.
 QJsonArray bookFields(const Book &book)
 {
     return {book.title, book.author, book.genre, book.rating};
 }
 
-// Use compact JSON for a stable, delimiter-safe duplicate key.
+// Компактный JSON даёт стабильный ключ: разделители внутри текста не мешают сравнению.
 QByteArray bookKey(const Book &book)
 {
     return QJsonDocument(bookFields(book)).toJson(QJsonDocument::Compact);
 }
 }
 
-// Own socket lifetime in the dialog while delegating storage of new rows to the caller.
+// Сокет живёт вместе с диалогом; сохранение новых строк выполняет вызывающий код.
 void syncCatalog(QWidget *parent, const QList<Book> &books,
                  const std::function<bool(const QList<Book>&)> &apply)
 {
@@ -71,7 +71,7 @@ void syncCatalog(QWidget *parent, const QList<Book> &books,
         status.setText(socket.bind(QHostAddress::AnyIPv4, quint16(local.value()), QUdpSocket::DontShareAddress)
                        ? QObject::tr("Приём запущен.") : socket.errorString());
     });
-    // Send only a small IPv4 unicast snapshot; UDP cannot acknowledge delivery.
+    // Отправляем небольшой снимок на IPv4-адрес получателя; доставку не подтверждаем.
     QObject::connect(&send, &QPushButton::clicked, &d, [&] {
         QHostAddress address;
         if (!address.setAddress(host.text().trimmed()) || address.protocol() != QAbstractSocket::IPv4Protocol || address == QHostAddress::Broadcast || address.isMulticast()) {
@@ -93,7 +93,7 @@ void syncCatalog(QWidget *parent, const QList<Book> &books,
         status.setText(socket.writeDatagram(bytes,address,quint16(remote.value())) == bytes.size()
                        ? QObject::tr("Снимок отправлен. UDP не подтверждает доставку.") : socket.errorString());
     });
-    // Reject invalid or repeated revisions before applying a complete batch.
+    // Отклоняем неверные и повторные версии, прежде чем применить весь пакет.
     QObject::connect(&socket, &QUdpSocket::readyRead, &d, [&] {
         while (socket.hasPendingDatagrams()) {
             if (socket.pendingDatagramSize() > MAX_DATAGRAM_BYTES) { socket.readDatagram(nullptr, 0); continue; }

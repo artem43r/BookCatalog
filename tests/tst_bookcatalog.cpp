@@ -27,7 +27,7 @@
 #include <QTimer>
 
 namespace {
-// Drive the real modal editor through its controls; optionally capture a warning.
+// Работаем с настоящим диалогом через его поля и при необходимости перехватываем предупреждение.
 bool fillBookDialog(MainWindow &window, const Book &book, QAction *add,
                     QTableView *table = nullptr, const QModelIndex &editIndex = {},
                     QString *warning = nullptr)
@@ -71,13 +71,13 @@ bool fillBookDialog(MainWindow &window, const Book &book, QAction *add,
 }
 }
 
-// Checks catalog workflows against temporary SQLite databases.
+// Проверяем сценарии каталога на временных базах SQLite.
 class BookCatalogTest : public QObject
 {
     Q_OBJECT
 
 private slots:
-    // Redirect settings and require the SQLite driver before UI tests start.
+    // До тестов интерфейса перенаправляем настройки и проверяем наличие драйвера SQLite.
     void initTestCase()
     {
         QVERIFY(m_settings.isValid());
@@ -89,7 +89,7 @@ private slots:
         QVERIFY(QSqlDatabase::isDriverAvailable(QStringLiteral("QSQLITE")));
     }
 
-    // Exercise boundaries and input that looks blank or spans multiple lines.
+    // Проверяем границы рейтинга, строки из пробелов и многострочный ввод.
     void validation_data()
     {
         QTest::addColumn<QString>("title");
@@ -121,7 +121,7 @@ private slots:
         QCOMPARE(BookValidation::isValid({title, author, genre, rating}), valid);
     }
 
-    // Check the physical entry behind a filtered row and reopen the same database.
+    // Проверяем, какая запись стоит за строкой фильтра, и повторно открываем ту же базу.
     void crudSearchGenreAndPersistence()
     {
         QTemporaryDir dbDir;
@@ -148,7 +148,7 @@ private slots:
 
             search->setText(QStringLiteral("ТЕСТОВЫЙ АВТОР"));
             QCOMPARE(model->rowCount(), 1);
-            search->setText(QStringLiteral("[А]")); // Literal search, not a regular expression.
+            search->setText(QStringLiteral("[А]")); // Буквальный поиск, а не регулярное выражение.
             QCOMPARE(model->rowCount(), 1);
             QCOMPARE(model->index(0, CatalogColumns::TITLE).data().toString(), original.title);
             const int customGenre = genres->findData(original.genre);
@@ -157,7 +157,7 @@ private slots:
             search->clear();
             QCOMPARE(model->rowCount(), 1);
 
-            // The first visible row is not the first row in SQLite.
+            // Первая видимая строка не совпадает с первой строкой SQLite.
             QVERIFY(fillBookDialog(window, edited, nullptr, table, model->index(0, CatalogColumns::TITLE)));
             QCOMPARE(genres->findData(original.genre), -1);
             QCOMPARE(genres->currentIndex(), 0);
@@ -217,7 +217,7 @@ private slots:
         }
     }
 
-    // Sorting must remain numeric for ratings and keep the original book identities.
+    // Рейтинг сортируется как число, а исходные идентификаторы книг сохраняются.
     void sortsColumnsAndKeepsBookIdentity()
     {
         QTemporaryDir dir;
@@ -254,7 +254,7 @@ private slots:
         QCOMPARE(model->index(1, CatalogColumns::RATING).data().toInt(), 5);
     }
 
-    // Simulate a row deleted outside the editor; do not silently overwrite another book.
+    // Имитируем удаление записи извне: другая книга не должна быть случайно перезаписана.
     void staleEditReportsFailure()
     {
         QTemporaryDir dbDir;
@@ -286,7 +286,7 @@ private slots:
         QCOMPARE(model->rowCount(), baseline - 1);
     }
 
-    // Exercise repeated real header clicks and invalid saves against a disposable catalog.
+    // Проверяем быстрые клики по заголовкам и неверные сохранения на временной базе.
     void rapidClicksAndEmptyFormsKeepCatalogIntact()
     {
         constexpr int HEADER_CLICKS = 100;
@@ -356,7 +356,7 @@ private slots:
         QCOMPARE(table->model()->rowCount(), initialCount);
     }
 
-    // CSV quoting and TSV worker imports use the same validated book fields.
+    // CSV с кавычками и фоновый TSV проверяют одинаковые поля книги.
     void importsQuotedCsvAndBackgroundTsv()
     {
         QTemporaryDir dir;
@@ -426,7 +426,7 @@ private slots:
         QVERIFY(decoded.books.isEmpty());
     }
 
-    // Verify export ignores the view filter and saves the full catalog.
+    // Проверяем, что экспорт не зависит от фильтра и включает весь каталог.
     void exportsFullCatalogToJson()
     {
         QTemporaryDir dir;
@@ -464,7 +464,7 @@ private:
     QTemporaryDir m_settings;
 };
 
-// Use Qt rather than native file dialogs so the tests can select fixtures.
+// Используем диалоги Qt вместо системных, чтобы тест мог выбрать файл автоматически.
 int main(int argc, char **argv)
 {
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);

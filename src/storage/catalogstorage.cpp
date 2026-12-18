@@ -10,13 +10,13 @@ namespace {
 
 constexpr int ONE_RECORD = 1;
 
-// Report the original Qt database error without coupling storage to UI messages.
+// Возвращаем исходную ошибку Qt SQL, не связывая хранилище с диалогами.
 Result queryError(const QSqlError &error)
 {
     return {Status::DatabaseError, error.text()};
 }
 
-// Roll back uncommitted changes when leaving scope; capture lastError first.
+// При выходе из области видимости откатываем незавершённые изменения; сначала сохраняем текст ошибки.
 class Transaction final
 {
 public:
@@ -24,7 +24,7 @@ public:
     Transaction(const Transaction &) = delete;
     Transaction &operator=(const Transaction &) = delete;
 
-    // Ensure every early return rolls back the batch unless its commit succeeded.
+    // Досрочный выход откатывает пакет, если фиксация не состоялась.
     ~Transaction()
     {
         if (m_active)
@@ -33,7 +33,7 @@ public:
 
     bool isActive() const { return m_active; }
 
-    // Keep rollback armed if the database refuses to commit.
+    // Если база отказала в фиксации, откат остаётся активным.
     bool commit()
     {
         if (!m_active || !m_db.commit())
@@ -47,9 +47,9 @@ private:
     bool m_active;
 };
 
-} // namespace
+} // анонимное пространство имён
 
-// Create a schema only when absent; keep existing databases intact.
+// Создаём таблицу только при её отсутствии, не меняя существующую базу.
 Result ensureSchema(QSqlDatabase db)
 {
     if (!db.isOpen())
@@ -63,7 +63,7 @@ Result ensureSchema(QSqlDatabase db)
     return {};
 }
 
-// Validate before opening a transaction; a rejected row must not leave a partial import.
+// Проверяем данные до транзакции: неверная строка не должна привести к частичному импорту.
 Result writeBooks(QSqlDatabase db, const QList<Book> &books, std::optional<qint64> bookId)
 {
     if (books.isEmpty() && !bookId)
@@ -106,7 +106,7 @@ Result writeBooks(QSqlDatabase db, const QList<Book> &books, std::optional<qint6
     return {};
 }
 
-// Delete by database identity, not by the visible row after sorting or filtering.
+// Удаляем по ID из базы, а не по номеру строки после сортировки или фильтрации.
 Result deleteBook(QSqlDatabase db, qint64 id)
 {
     if (!db.isOpen())
@@ -123,4 +123,4 @@ Result deleteBook(QSqlDatabase db, qint64 id)
     return {};
 }
 
-} // namespace CatalogStorage
+} // пространство имён CatalogStorage

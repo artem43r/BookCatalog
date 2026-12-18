@@ -6,13 +6,13 @@
 #include <QTest>
 #include <QUrlQuery>
 
-// Exercises the network-independent ISBN and search response logic.
+// Тестируем ISBN и разбор ответа поиска независимо от сети.
 class BookLookupTest : public QObject
 {
     Q_OBJECT
 
 private slots:
-    // Cover formatting, checksums and unsupported book identifiers.
+    // Проверяем разные записи ISBN, контрольные суммы и неподдерживаемые идентификаторы.
     void normalizeIsbn_data()
     {
         QTest::addColumn<QString>("input");
@@ -53,7 +53,7 @@ private slots:
         QCOMPARE(normalizeBookIsbn(input), expected);
     }
 
-    // Cover exact ISBN matches, missing works and malformed upstream fields.
+    // Проверяем точный ISBN, отсутствующие книги и некорректные поля ответа.
     void parseResponse_data()
     {
         QTest::addColumn<QByteArray>("json");
@@ -118,7 +118,7 @@ private slots:
         QCOMPARE(result.title, title);
         QCOMPARE(result.author, author);
     }
-    // The shared endpoint keeps the ISBN query and its exact-match response fields intact.
+    // Общий адрес API сохраняет параметры ISBN-запроса и поля для точного сопоставления.
     void makeIsbnSearchUrlKeepsRequestContract()
     {
         const auto url = makeIsbnSearchUrl(QStringLiteral("9780141439518"));
@@ -133,7 +133,7 @@ private slots:
         QCOMPARE(query.queryItemValue(QStringLiteral("limit")), QStringLiteral("3"));
     }
 
-    // Verify title and author are encoded separately in the HTTPS query.
+    // Название и автор передаются отдельными параметрами HTTPS-запроса.
     void makeTextSearchUrl()
     {
         QVERIFY(makeBookSearchUrl(QString(), QStringLiteral(" \t ")).isEmpty());
@@ -165,7 +165,7 @@ private slots:
         QVERIFY(!bothQuery.hasQueryItem(QStringLiteral("Qt 100%")));
     }
 
-    // Keep provider ordering while normalizing fields and removing repeat works.
+    // Сохраняем порядок результатов API, очищая поля и пропуская дубли.
     void parseRankedTextSearchResults()
     {
         const QJsonArray rows{
@@ -186,7 +186,7 @@ private slots:
         QVERIFY(result.matches.at(2).author.isEmpty());
     }
 
-    // Apply the cap to distinct works, not to the raw provider rows.
+    // Лимит применяется к уникальным книгам, а не к числу строк ответа.
     void capTextSearchAtEightUniqueResults()
     {
         QJsonArray rows;
@@ -202,7 +202,7 @@ private slots:
         QCOMPARE(result.matches.constLast().title, QStringLiteral("Book 8"));
     }
 
-    // Pin the distinction between an empty result and an invalid response.
+    // Различаем пустую выдачу и некорректную структуру ответа.
     void badTextSearchResponses_data()
     {
         QTest::addColumn<QByteArray>("json");

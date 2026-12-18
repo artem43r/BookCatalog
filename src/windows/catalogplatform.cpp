@@ -28,7 +28,7 @@ constexpr int DBUS_TIMEOUT_MS = 2500;
 constexpr uint DBUS_NEW_NOTIFICATION_ID = 0;
 #endif
 
-// Fall back to the same status message if either notification service is unavailable.
+// Когда системные уведомления недоступны, показываем то же сообщение в статус-баре.
 void showNoticeInStatusBar(QMainWindow *window, const QString &message)
 {
     qInfo().noquote() << message;
@@ -36,7 +36,7 @@ void showNoticeInStatusBar(QMainWindow *window, const QString &message)
 }
 }
 
-// Install the platform-specific actions; Linux does not depend on a Windows tray.
+// Подключаем действия для текущей ОС; Linux не зависит от трея Windows.
 void setupCatalogPlatform(QMainWindow *window, QMenu *menu)
 {
     auto *paths=menu->addAction(QObject::tr("Пути данных"));
@@ -89,7 +89,7 @@ void setupCatalogPlatform(QMainWindow *window, QMenu *menu)
                 QStringLiteral("/org/freedesktop/Notifications"),QStringLiteral("org.freedesktop.Notifications"),QStringLiteral("Notify"));
             msg.setArguments({QStringLiteral("BookCatalog"),QVariant::fromValue(DBUS_NEW_NOTIFICATION_ID),QString(),title,message,QStringList(),QVariantMap(),NOTICE_DISPLAY_MS});
             auto *watcher=new QDBusPendingCallWatcher(bus.asyncCall(msg, DBUS_TIMEOUT_MS),window);
-            // The desktop bus may answer asynchronously after the window is shown.
+            // Служба уведомлений может ответить асинхронно уже после открытия окна.
             QObject::connect(watcher,&QDBusPendingCallWatcher::finished,window,[window,message](QDBusPendingCallWatcher *w) {
                 if (w->isError())
                     showNoticeInStatusBar(window, message);

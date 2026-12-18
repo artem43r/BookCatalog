@@ -8,7 +8,7 @@
 #include <QRegularExpression>
 #include <cstdio>
 
-// Keep the journal beside the SQLite data, independent of how the app was launched.
+// Журнал хранится рядом с SQLite, независимо от способа запуска программы.
 QString catalogLogPath()
 {
     return QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).filePath("log.txt");
@@ -19,7 +19,7 @@ QMutex lock;
 constexpr int LAST_PATH_COMPONENT = -1;
 constexpr size_t BYTE_SIZE = sizeof(char);
 
-// Keep each message whole when worker threads log concurrently; fall back to stderr if needed.
+// Записываем сообщения потоков целиком; если файл недоступен, пишем в stderr.
 void writeLog(QtMsgType type,const QMessageLogContext &ctx,const QString &message)
 {
     const char *level="DEBUG";
@@ -43,7 +43,7 @@ void writeLog(QtMsgType type,const QMessageLogContext &ctx,const QString &messag
 }
 }
 
-// Create the directory before installing the writer, including on the first launch.
+// Создаём каталог до установки обработчика, в том числе при первом запуске.
 void installCatalogLog()
 {
     QDir().mkpath(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));

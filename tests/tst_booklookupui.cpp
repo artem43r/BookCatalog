@@ -17,7 +17,7 @@
 #include <utility>
 
 namespace {
-// Simulates an asynchronous Qt reply with deterministic status and body.
+// Имитирует асинхронный ответ Qt с заранее заданными статусом и содержимым.
 class FixtureReply final : public QNetworkReply
 {
 public:
@@ -44,7 +44,7 @@ public:
         });
     }
 
-    // Complete a cancelled request once and expose cancellation to the client.
+    // Завершаем отменённый запрос один раз и сообщаем клиенту об отмене.
     void abort() override
     {
         if (!isFinished()) {
@@ -60,7 +60,7 @@ public:
     }
 
 protected:
-    // Supply remaining fixture bytes in the chunks requested by Qt.
+    // Отдаём оставшиеся данные порциями, которые запрашивает Qt.
     qint64 readData(char *data, qint64 maxSize) override
     {
         const qint64 n = qMin(maxSize, qint64(m_body.size()) - m_offset);
@@ -76,7 +76,7 @@ private:
     qint64 m_offset = 0;
 };
 
-// Records outgoing requests and feeds queued replies without internet access.
+// Запоминает запросы и выдаёт подготовленные ответы без интернета.
 class FixtureNetwork final : public QNetworkAccessManager
 {
 public:
@@ -101,7 +101,7 @@ protected:
     }
 };
 
-// Hosts the production lookup controls inside a real test dialog.
+// Размещает рабочие элементы поиска в настоящем тестовом диалоге.
 class LookupEditor final : public QDialog
 {
 public:
@@ -180,7 +180,7 @@ void driveChooser(QTimer &driver, LookupEditor &editor, ChoiceObservation &obser
 }
 }
 
-// Verifies how live lookup controls react to fixed responses and network errors.
+// Проверяет поведение элементов поиска на заданных ответах и ошибках сети.
 class BookLookupUiTest : public QObject
 {
     Q_OBJECT
@@ -195,12 +195,12 @@ private slots:
         auto *isbnSearch = editor.findChild<QPushButton *>(QStringLiteral("bookLookupButton"));
         QVERIFY(textSearch && isbn && isbnSearch);
         textSearch->click();
-        isbn->setText(QStringLiteral("9780306406158")); // Bad checksum.
+        isbn->setText(QStringLiteral("9780306406158")); // Неверная контрольная сумма.
         isbnSearch->click();
         QVERIFY(network.requests.isEmpty());
     }
 
-    // Choosing fills the editor; dismissing the picker leaves the previous input intact.
+    // Подтверждённый выбор заполняет форму; отмена оставляет прежний текст.
     void multipleResultsRequiresSelectionAndSupportsCancel()
     {
         const QByteArray payload =
@@ -234,7 +234,7 @@ private slots:
         QCOMPARE(query.queryItemValue(QStringLiteral("title"), QUrl::FullyDecoded), typedTitle);
         QCOMPARE(query.queryItemValue(QStringLiteral("author"), QUrl::FullyDecoded), typedAuthor);
 
-        // A distinct request respects the same one-second limiter as real Open Library calls.
+        // Отдельный запрос подчиняется той же паузе в одну секунду, что и реальные вызовы Open Library.
         QTest::qWait(1100);
         editor.title->setText(typedTitle);
         editor.author->setText(QString());
@@ -250,7 +250,7 @@ private slots:
         QCOMPARE(network.requests.size(), 2);
     }
 
-    // A missing or unreadable result must not clear user-entered values.
+    // Пустой или неразбираемый ответ не должен стирать то, что ввёл пользователь.
     void emptyAndMalformedResponsesKeepTypedText()
     {
         QTest::qWait(1100);
@@ -281,7 +281,7 @@ private slots:
         QVERIFY(editor.title->text().isEmpty());
     }
 
-    // Exercise distinct HTTP, DNS and TLS errors with deterministic fixtures.
+    // Проверяем разные ошибки HTTP, DNS и TLS на заданных ответах.
     void networkFailuresGiveUsefulStatusAndKeepInput_data()
     {
         QTest::addColumn<int>("httpStatus");
@@ -302,7 +302,7 @@ private slots:
         QFETCH(int, httpStatus);
         QFETCH(int, networkError);
         QFETCH(QString, expectedCode);
-        // The global per-second limiter is shared with earlier cases.
+        // Секундный ограничитель общий с предыдущими сценариями.
         QTest::qWait(1100);
         FixtureNetwork network;
         network.statusCodes << httpStatus;
@@ -321,7 +321,7 @@ private slots:
         QVERIFY(!editor.findChild<QDialog *>(QStringLiteral("bookSearchResultDialog")));
     }
 
-    // Protect the ISBN workflow while testing the new title/author search.
+    // Проверяем, что поиск по ISBN сохранился после добавления поиска по названию и автору.
     void isbnLookupStillFillsTitleAndAuthor()
     {
         QTest::qWait(1100);

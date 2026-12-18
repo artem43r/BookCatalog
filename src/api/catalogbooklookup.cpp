@@ -21,7 +21,7 @@ constexpr auto BOOKLAND_PREFIX_SECOND = "979";
 constexpr int MAX_SEARCH_RESULTS = 8;
 constexpr int ISBN_RESULT_LIMIT = 3;
 
-// Use the same endpoint and common query options for both lookup modes.
+// Оба режима поиска используют один адрес API и общий набор параметров.
 QUrl searchUrl(QUrlQuery query, const QString &fields, int limit)
 {
     QUrl url(QStringLiteral("https://openlibrary.org/search.json"));
@@ -31,7 +31,7 @@ QUrl searchUrl(QUrlQuery query, const QString &fields, int limit)
     return url;
 }
 
-// Both lookup modes consume the same Open Library response envelope.
+// В обоих режимах Open Library возвращает ответ одной структуры.
 std::optional<QJsonArray> searchDocuments(const QByteArray &json)
 {
     const auto docs = QJsonDocument::fromJson(json).object().value(QStringLiteral("docs"));
@@ -40,14 +40,14 @@ std::optional<QJsonArray> searchDocuments(const QByteArray &json)
     return docs.toArray();
 }
 
-// Collapse display whitespace and reject embedded NULs before showing API text.
+// Убираем лишние пробелы и отклоняем нулевые символы перед показом текста из API.
 QString usableText(const QJsonValue &value)
 {
     const QString text = value.toString().simplified();
     return text.contains(QChar(u'\0')) ? QString() : text;
 }
 
-// Preserve author order while removing empty and repeated names.
+// Сохраняем порядок авторов, пропуская пустые и повторяющиеся имена.
 QString usableAuthors(const QJsonArray &values)
 {
     QStringList authors;
@@ -59,7 +59,7 @@ QString usableAuthors(const QJsonArray &values)
     return authors.join(QStringLiteral(", "));
 }
 
-// Read the two common display fields from an Open Library result.
+// Извлекаем общие для обоих режимов поля: название и авторов.
 BookSearchHit bookHit(const QJsonObject &object)
 {
     return {usableText(object.value(QStringLiteral("title"))),
@@ -67,7 +67,7 @@ BookSearchHit bookHit(const QJsonObject &object)
 }
 }
 
-// Remove ISBN display separators, then apply the checksum of the matching ISBN format.
+// Удаляем разделители и проверяем контрольную сумму для нужного формата ISBN.
 QString normalizeBookIsbn(const QString &input)
 {
     QString isbn;
@@ -95,7 +95,7 @@ QString normalizeBookIsbn(const QString &input)
             digit = ch - '0';
         else
             return {};
-        // ISBN-10 uses descending weights; ISBN-13 alternates 1 and 3.
+        // В ISBN-10 веса убывают, в ISBN-13 чередуются веса 1 и 3.
         const int weight = isbn10 ? ISBN_10_LENGTH - int(i)
                                   : (i % ISBN_13_WEIGHT_PERIOD == 0 ? ISBN_13_ODD_WEIGHT : ISBN_13_EVEN_WEIGHT);
         sum += digit * weight;
@@ -103,7 +103,7 @@ QString normalizeBookIsbn(const QString &input)
     return sum % (isbn10 ? ISBN_10_MODULUS : ISBN_13_MODULUS) == 0 ? isbn : QString();
 }
 
-// ISBN lookup accepts only an exact edition, even if the API returned broader matches.
+// Принимаем только издание с точным ISBN, даже если API вернул похожие варианты.
 BookLookupResult parseBookLookupResponse(const QByteArray &json, const QString &isbn)
 {
     const auto docs = searchDocuments(json);
@@ -133,7 +133,7 @@ BookLookupResult parseBookLookupResponse(const QByteArray &json, const QString &
     return {matched ? BookLookupStatus::InvalidResponse : BookLookupStatus::NotFound, {}, {}};
 }
 
-// Encode title and author separately so neither field can change the query structure.
+// Кодируем название и автора отдельно, чтобы значения не меняли структуру запроса.
 QUrl makeBookSearchUrl(const QString &title, const QString &author)
 {
     const QString name = title.simplified();
@@ -149,7 +149,7 @@ QUrl makeBookSearchUrl(const QString &title, const QString &author)
     return searchUrl(query, QStringLiteral("title,author_name"), MAX_SEARCH_RESULTS);
 }
 
-// Request edition identifiers so the response parser can require an exact ISBN.
+// Запрашиваем ISBN изданий для проверки точного совпадения.
 QUrl makeIsbnSearchUrl(const QString &isbn)
 {
     QUrlQuery query;
@@ -157,7 +157,7 @@ QUrl makeIsbnSearchUrl(const QString &isbn)
     return searchUrl(query, QStringLiteral("title,author_name,isbn"), ISBN_RESULT_LIMIT);
 }
 
-// Keep API relevance order and skip duplicates without consuming the display limit.
+// Сохраняем порядок релевантности; дубли не расходуют лимит результатов.
 BookSearchResult parseBookSearchResponse(const QByteArray &json)
 {
     const auto docs = searchDocuments(json);

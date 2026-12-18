@@ -4,13 +4,13 @@
 
 #include "catalogcolumns.h"
 
-// Combines literal text filtering with the selected genre.
+// Совмещает поиск по тексту с фильтром по жанру.
 class CatalogFilter : public QSortFilterProxyModel
 {
 public:
     using QSortFilterProxyModel::QSortFilterProxyModel;
 
-    // An empty genre makes all genres eligible again.
+    // Пустое значение жанра снова разрешает показ всех жанров.
     void setGenre(const QString &genre)
     {
         m_genre = genre;
@@ -18,7 +18,7 @@ public:
     }
 
 protected:
-    // Require the selected genre, then match the literal search across text columns only.
+    // Проверяем выбранный жанр, затем ищем буквальное совпадение только по текстовым столбцам.
     bool filterAcceptsRow(int row, const QModelIndex &parent) const override
     {
         const auto *model = sourceModel();

@@ -79,7 +79,7 @@ constexpr qreal FULL_OPACITY = 1.0;
 constexpr auto CSV_HEADER = "title,author,genre,rating";
 constexpr auto CSV_LINE_ENDING = "\r\n";
 
-// Replace the destination only after all bytes have been written successfully.
+// Заменяем целевой файл только после успешной записи всех данных.
 bool writeExportFile(const QString &path, const QByteArray &contents, QString &error)
 {
     QSaveFile file(path);
@@ -90,7 +90,7 @@ bool writeExportFile(const QString &path, const QByteArray &contents, QString &e
 }
 }
 
-// Restore the user layout only after the actions and widgets exist.
+// Восстанавливаем расположение окна после создания действий и виджетов.
 MainWindow::MainWindow(QWidget *parent, const QString &databasePath)
     : QMainWindow(parent)
 {
@@ -113,7 +113,7 @@ MainWindow::MainWindow(QWidget *parent, const QString &databasePath)
     statusBar()->showMessage(QStringLiteral("Каталог готов."));
 }
 
-// Release the model before removing the connection it holds.
+// Освобождаем модель до удаления соединения, которым она пользуется.
 MainWindow::~MainWindow()
 {
     m_proxy->setSourceModel(nullptr);
@@ -121,7 +121,7 @@ MainWindow::~MainWindow()
     QSqlDatabase::removeDatabase(QStringLiteral("book-catalog"));
 }
 
-// Persist presentation preferences; book edits are committed when accepted.
+// Сохраняем настройки окна; изменения книг записываются при подтверждении формы.
 void MainWindow::closeEvent(QCloseEvent *event)
 {
     QSettings settings;
@@ -130,7 +130,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
     QMainWindow::closeEvent(event);
 }
 
-// Act once per shortcut press and leave shortcuts in modal dialogs alone.
+// На одно нажатие реагируем один раз и не перехватываем клавиши в модальных окнах.
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 {
     if (event->type() == QEvent::KeyPress && QApplication::activeWindow() == this) {
@@ -149,7 +149,7 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
     return QMainWindow::eventFilter(watched, event);
 }
 
-// Share one set of actions between shortcuts, menus and the toolbar.
+// Одни и те же действия используются в меню, на панели и для горячих клавиш.
 void MainWindow::createActions()
 {
     m_newAction = new QAction(QIcon(QStringLiteral(":/book.png")), tr("Новая книга"), this);
@@ -176,7 +176,7 @@ void MainWindow::createActions()
     connect(m_aboutAction, &QAction::triggered, this, &MainWindow::showAbout);
 }
 
-// Wire the file, editing and service operations to the shared actions.
+// Подключаем файловые, редакторские и сервисные команды к общим обработчикам.
 void MainWindow::createMenus()
 {
     QMenu *fileMenu = menuBar()->addMenu(QStringLiteral("Файл"));
@@ -215,7 +215,7 @@ void MainWindow::createMenus()
     theme->setChecked(QSettings().value(QStringLiteral("darkTheme"), false).toBool());
 }
 
-// Load the bundled stylesheet or restore the native Qt palette.
+// Загружаем встроенный стиль либо восстанавливаем стандартную палитру Qt.
 void MainWindow::applyTheme(bool dark)
 {
     m_dark = dark;
@@ -223,7 +223,7 @@ void MainWindow::applyTheme(bool dark)
     setStyleSheet(dark && style.open(QIODevice::ReadOnly) ? QString::fromUtf8(style.readAll()) : QString());
 }
 
-// Expose the primary editing actions without duplicating their handlers.
+// Выводим основные действия без повторения их обработчиков.
 void MainWindow::createToolBar()
 {
     QToolBar *toolBar = addToolBar(QStringLiteral("Основные действия"));
@@ -233,7 +233,7 @@ void MainWindow::createToolBar()
     toolBar->addAction(m_searchAction);
 }
 
-// Connect search and genre controls to the proxy model, not to the storage rows.
+// Поиск и фильтр жанра работают с прокси-моделью, а не напрямую с базой.
 void MainWindow::createCentralWidget()
 {
     QWidget *central = new QWidget(this);
@@ -267,7 +267,7 @@ void MainWindow::createCentralWidget()
         m_proxy->setGenre(m_filterGenre->currentData().toString());
     });
 
-    // Keep a selected genre across writes unless the last book in that genre is gone.
+    // Сохраняем выбранный жанр после записи, если в нём остались книги.
     const auto refreshGenres = [this] {
         const auto previous = m_filterGenre->currentData().toString();
         QSet<QString> distinct;
@@ -296,7 +296,7 @@ void MainWindow::createCentralWidget()
     m_table->setSelectionMode(QAbstractItemView::SingleSelection);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-    // Preserve the order loaded from SQLite until the user picks a column.
+    // До выбора столбца сохраняем порядок записей, полученный из SQLite.
     m_table->horizontalHeader()->setSortIndicator(SQLITE_NATURAL_SORT_SECTION, Qt::AscendingOrder);
     m_table->setSortingEnabled(true);
 
@@ -324,7 +324,7 @@ void MainWindow::createCentralWidget()
     rootLayout->addWidget(new GenreChart(m_books, central));
 }
 
-// Open SQLite and seed demonstration books only when creating a new catalog.
+// Открываем SQLite и добавляем примеры только при создании нового каталога.
 void MainWindow::createModel(const QString &databasePath)
 {
     QString path = databasePath;
@@ -368,7 +368,7 @@ void MainWindow::createModel(const QString &databasePath)
         });
 }
 
-// Refresh the source model, fetching all rows for filtering and export.
+// Перечитываем исходную модель и загружаем все строки для фильтра и экспорта.
 void MainWindow::reloadBooks()
 {
     auto *model = static_cast<QSqlTableModel *>(m_books);
@@ -380,14 +380,14 @@ void MainWindow::reloadBooks()
         model->fetchMore();
 }
 
-// Copy user-visible fields from the source model; database identity is separate.
+// Копируем видимые поля из исходной модели, не включая идентификатор базы.
 Book MainWindow::bookAt(int row) const
 {
     return {m_books->index(row, CatalogColumns::TITLE).data().toString(), m_books->index(row, CatalogColumns::AUTHOR).data().toString(),
             m_books->index(row, CatalogColumns::GENRE).data().toString(), m_books->index(row, CatalogColumns::RATING).data().toInt()};
 }
 
-// Take a stable copy of all stored books independently of table filtering or sorting.
+// Делаем снимок всех записей независимо от фильтра и сортировки таблицы.
 QList<Book> MainWindow::catalogSnapshot() const
 {
     QList<Book> books;
@@ -397,19 +397,19 @@ QList<Book> MainWindow::catalogSnapshot() const
     return books;
 }
 
-// Pass the captured identity through for edits; a new record has no identity yet.
+// Передаём сохранённый ID при редактировании; у новой книги его ещё нет.
 bool MainWindow::storeBook(const Book &book, std::optional<qint64> bookId)
 {
     return writeBooks({book}, bookId);
 }
 
-// Persist an entire imported batch using one storage transaction.
+// Записываем весь импортируемый пакет одной транзакцией.
 bool MainWindow::appendBooks(const QList<Book> &books)
 {
     return writeBooks(books);
 }
 
-// Reconcile the table with SQLite when another action already removed the chosen book.
+// Перечитываем таблицу, если выбранную книгу уже удалили из базы.
 bool MainWindow::checkStorageResult(const CatalogStorage::Result &result,
                                     const QString &title, const char *logContext)
 {
@@ -426,7 +426,7 @@ bool MainWindow::checkStorageResult(const CatalogStorage::Result &result,
     return false;
 }
 
-// Keep storage errors visible in the UI and reload after a successful write.
+// Показываем ошибку хранения в интерфейсе, после успешной записи обновляем таблицу.
 bool MainWindow::writeBooks(const QList<Book> &books, std::optional<qint64> bookId)
 {
     if (books.isEmpty())
@@ -440,7 +440,7 @@ bool MainWindow::writeBooks(const QList<Book> &books, std::optional<qint64> book
     return true;
 }
 
-// Capture the stable SQLite identifier before opening the modal editor.
+// Запоминаем постоянный ID из SQLite до открытия модального окна.
 void MainWindow::editBook(int sourceRow, bool focusIsbn)
 {
     std::optional<qint64> bookId;
@@ -507,7 +507,7 @@ void MainWindow::editBook(int sourceRow, bool focusIsbn)
     }
 }
 
-// Map the selected proxy row to its source identifier before confirming deletion.
+// Перед подтверждением удаления находим ID в исходной модели по строке прокси-модели.
 void MainWindow::deleteSelected()
 {
     const auto index = m_proxy->mapToSource(m_table->currentIndex());
@@ -526,20 +526,20 @@ void MainWindow::deleteSelected()
     showTemporaryStatus(tr("Книга удалена"), SUCCESS_STATUS_MS);
 }
 
-// Reset the search without changing the selected genre or stored records.
+// Очищаем поиск, не меняя выбранный жанр и записи в базе.
 void MainWindow::clearForm()
 {
     m_search->clear();
 }
 
-// Select the old query so the search shortcut starts a replacement query.
+// Выделяем прежний запрос, чтобы по горячей клавише его можно было заменить.
 void MainWindow::showSearch()
 {
     m_search->setFocus();
     m_search->selectAll();
 }
 
-// Replace the old effect so rapid status changes cannot overlap animations.
+// Заменяем предыдущий эффект, чтобы анимации статуса не накладывались.
 void MainWindow::showTemporaryStatus(const QString &message, int durationMs)
 {
     auto *bar = statusBar();
@@ -554,7 +554,7 @@ void MainWindow::showTemporaryStatus(const QString &message, int durationMs)
     m_statusTimer.start(durationMs);
 }
 
-// Describe the project without opening or editing the catalog.
+// Показываем сведения о проекте, не открывая редактор и не меняя записи.
 void MainWindow::showAbout()
 {
     QMessageBox::about(this, QStringLiteral("О программе"),
@@ -562,7 +562,7 @@ void MainWindow::showAbout()
 }
 
 namespace {
-// Parse a text row without silently replacing invalid fields.
+// Разбираем строку, не подменяя неверные значения допустимыми.
 std::optional<Book> parseTextBook(const QStringList &fields)
 {
     if (fields.size() != CatalogColumns::BOOK_FIELD_COUNT)
@@ -575,14 +575,14 @@ std::optional<Book> parseTextBook(const QStringList &fields)
     return book;
 }
 
-// Background import returns either the full batch or one actionable error.
+// Фоновый импорт возвращает либо весь пакет, либо описание первой ошибки.
 struct TextImport
 {
     QList<Book> books;
     QString error;
 };
 
-// Parse TSV in the worker thread and report progress without touching SQLite.
+// Разбираем TSV в рабочем потоке и передаём прогресс, не обращаясь к SQLite.
 void parseBooks(QPromise<TextImport> &promise, const QString &path)
 {
     promise.setProgressRange(PROGRESS_START_PERCENT, PROGRESS_COMPLETE_PERCENT);
@@ -623,14 +623,14 @@ void parseBooks(QPromise<TextImport> &promise, const QString &path)
 }
 }
 
-// Use the same commit-and-notify path after a complete CSV, JSON or TSV parse.
+// После полного разбора CSV, JSON или TSV используем общую запись и уведомление.
 void MainWindow::finishFileImport(const QList<Book> &books)
 {
     if (appendBooks(books))
         showTemporaryStatus(tr("Импортировано книг: %1").arg(books.size()), IMPORT_STATUS_MS);
 }
 
-// Keep file parsing off the UI thread, then commit the validated batch on the UI thread.
+// Разбираем файл в фоне, а проверенные записи сохраняем в потоке интерфейса.
 void MainWindow::importText()
 {
     const QString path = QFileDialog::getOpenFileName(this, tr("Импорт списка книг"), {},
@@ -663,7 +663,7 @@ void MainWindow::importText()
     progress->show();
 }
 
-// Report success only when QSaveFile has atomically replaced the destination.
+// Сообщаем об успехе только после атомарной замены файла через QSaveFile.
 void MainWindow::finishFileExport(const QString &path, const QByteArray &contents, const QString &message)
 {
     QString error;
@@ -674,7 +674,7 @@ void MainWindow::finishFileExport(const QString &path, const QByteArray &content
     showTemporaryStatus(message, SUCCESS_STATUS_MS);
 }
 
-// Encode a snapshot of the complete source model, not merely the visible filter.
+// Выгружаем всю исходную модель, а не только видимые строки.
 void MainWindow::exportJson()
 {
     const QString path = QFileDialog::getSaveFileName(this, tr("Экспорт каталога"), {},
@@ -685,7 +685,7 @@ void MainWindow::exportJson()
     finishFileExport(path, contents, tr("JSON сохранён"));
 }
 
-// Validate the entire document before submitting it as one batch.
+// Проверяем документ целиком, прежде чем передать его одной партией.
 void MainWindow::importJson()
 {
     const QString path = QFileDialog::getOpenFileName(this, tr("Импорт каталога"), {},
@@ -710,14 +710,14 @@ void MainWindow::importJson()
 
 // CSV с двойными кавычками: запятые внутри поля не разделяют колонки.
 namespace {
-// Escape embedded quotes before surrounding a CSV value with quotes.
+// Удваиваем кавычки внутри значения, затем заключаем всё значение в кавычки.
 QString csvCell(QString value)
 {
     value.replace(u'"', QStringLiteral("\"\""));
     return u'"' + value + u'"';
 }
 
-// Track quoted fields separately because their delimiters are literal content.
+// Внутри поля в кавычках разделители считаются частью текста.
 bool readCsv(const QString &source, QList<QStringList> &rows)
 {
     QString field;
@@ -750,7 +750,7 @@ bool readCsv(const QString &source, QList<QStringList> &rows)
 }
 }
 
-// Quote text columns and write the complete catalog as UTF-8 CSV.
+// Заключаем текстовые поля в кавычки и сохраняем весь каталог в CSV с кодировкой UTF-8.
 void MainWindow::exportCsv()
 {
     const auto path=QFileDialog::getSaveFileName(this,tr("Экспорт каталога"),{},tr("CSV (*.csv)"));
@@ -763,7 +763,7 @@ void MainWindow::exportCsv()
     finishFileExport(path, bytes, tr("CSV сохранён"));
 }
 
-// Check the header and every row before passing the batch to storage.
+// Проверяем заголовок и все строки до передачи пакета в хранилище.
 void MainWindow::importCsv()
 {
     const auto path=QFileDialog::getOpenFileName(this,tr("Импорт каталога"),{},tr("CSV (*.csv)"));

@@ -34,18 +34,18 @@ constexpr int ISBN_FIELD_MIN_WIDTH = 140;
 constexpr int NO_RESULT_ROW = -1;
 constexpr int ISBN_INPUT_STRETCH = 1;
 
-// Keep Enter in the ISBN field separate from the dialog's Save action.
+// Нажатие Enter в поле ISBN не должно сохранять всю форму.
 class IsbnLineEdit final : public QLineEdit
 {
 public:
     using QLineEdit::QLineEdit;
 
 protected:
-    // Route a deliberate Enter press to ISBN lookup, not to the catalog's Save button.
+    // По Enter запускаем поиск ISBN, а не сохранение карточки.
     void keyPressEvent(QKeyEvent *event) override
     {
         if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
-            // Do not forward Return to the dialog's default Save button.
+            // Не передаём Enter кнопке сохранения, выбранной по умолчанию.
             event->accept();
             if (!event->isAutoRepeat())
                 emit returnPressed();
@@ -55,14 +55,14 @@ protected:
     }
 };
 
-// Remember a previous autofill so a new ISBN query won't erase user-entered text.
+// Запоминаем последнее автозаполнение, чтобы новый поиск по ISBN не затёр введённый текст.
 struct AutoFill
 {
     QString title;
     QString author;
 };
 
-// A cache entry tracks its own age, independent of later requests.
+// У каждой записи кэша свой срок жизни, независимый от других запросов.
 template <typename Result>
 struct CachedResult
 {
@@ -70,7 +70,7 @@ struct CachedResult
     QElapsedTimer age;
 };
 
-// Maintain separate typed caches for ISBN lookup and text search.
+// Результаты поиска ISBN и текстового поиска хранятся в отдельных кэшах.
 template <typename Result>
 QCache<QString, CachedResult<Result>> &cache()
 {
@@ -78,7 +78,7 @@ QCache<QString, CachedResult<Result>> &cache()
     return entries;
 }
 
-// Reuse a result only within the configured cache lifetime.
+// Повторно используем результат, только пока он не устарел.
 template <typename Result>
 std::optional<Result> cached(const QString &key)
 {
@@ -88,7 +88,7 @@ std::optional<Result> cached(const QString &key)
     return std::nullopt;
 }
 
-// Transfer ownership to QCache, which also frees evicted entries.
+// QCache владеет записью и освобождает её при вытеснении.
 template <typename Result>
 void remember(const QString &key, const Result &result)
 {
@@ -97,7 +97,7 @@ void remember(const QString &key, const Result &result)
     cache<Result>().insert(key, entry);
 }
 
-// Run one request with a timeout tied to the reply and a lifetime tied to the dialog.
+// Таймер привязан к запросу, а обработчики прекращают работу при закрытии диалога.
 void requestData(QNetworkAccessManager *network, QDialog *dialog, const QUrl &url,
                  QLabel *status, const std::function<void(bool)> &setBusy,
                  const std::function<void(const QByteArray &)> &consume)
@@ -141,7 +141,7 @@ void requestData(QNetworkAccessManager *network, QDialog *dialog, const QUrl &ur
         if (error == QNetworkReply::OperationCanceledError && !timedOut)
             return;
 
-        // Record error codes without a URL: its search terms are private catalog input.
+        // Записываем коды ошибок без URL: в адресе могут быть введённые пользователем слова.
         qWarning() << "Open Library request failed: HTTP" << http
                    << "network error" << int(error) << "timeout" << timedOut;
         if (timedOut || error == QNetworkReply::TimeoutError) {
@@ -161,7 +161,7 @@ void requestData(QNetworkAccessManager *network, QDialog *dialog, const QUrl &ur
     });
 }
 
-// Apply the same cache and successful-response policy to both search modes.
+// Оба режима используют одно правило кэширования успешных ответов.
 template <typename Result, typename Decode, typename Show>
 void lookupWithCache(QNetworkAccessManager *network, QDialog *dialog,
                      const QUrl &url, const QString &cacheKey, QLabel *status,
@@ -179,7 +179,7 @@ void lookupWithCache(QNetworkAccessManager *network, QDialog *dialog,
     });
 }
 
-// Only return a result when the user explicitly confirms a selection.
+// Возвращаем запись только после явного подтверждения выбора.
 std::optional<BookSearchHit> chooseBook(QDialog *parent, const QList<BookSearchHit> &matches)
 {
     QDialog picker(parent);
@@ -220,7 +220,7 @@ std::optional<BookSearchHit> chooseBook(QDialog *parent, const QList<BookSearchH
 }
 }
 
-// Wire both search modes to the same title and author fields without saving the book.
+// Оба режима заполняют общие поля названия и автора, не сохраняя книгу.
 void addBookLookupFields(QDialog *dialog, QFormLayout *layout,
                          QLineEdit *title, QLineEdit *author, bool focusIsbn,
                          QNetworkAccessManager *networkOverride)
@@ -262,7 +262,7 @@ void addBookLookupFields(QDialog *dialog, QFormLayout *layout,
         textSearch->setEnabled(!busy);
     };
 
-    // Keep recommendation selection separate from saving anything to the catalog.
+    // Выбор найденной книги не сохраняет запись в каталог.
     const auto showMatches = [=](const BookSearchResult &result) {
         if (result.status != BookSearchStatus::Found) {
             textStatus->setText(result.status == BookSearchStatus::NotFound
@@ -295,7 +295,7 @@ void addBookLookupFields(QDialog *dialog, QFormLayout *layout,
     });
 
     QObject::connect(isbn, &QLineEdit::textChanged, dialog, [=] {
-        // Remove previous ISBN auto-fill, not fields typed or explicitly selected by the user.
+        // Удаляем только прежнее автозаполнение ISBN, а не введённые или выбранные вручную значения.
         if (!filled->title.isEmpty() && title->text() == filled->title)
             title->clear();
         if (!filled->author.isEmpty() && author->text() == filled->author)
@@ -303,7 +303,7 @@ void addBookLookupFields(QDialog *dialog, QFormLayout *layout,
         *filled = {};
         isbnStatus->setText(QObject::tr("Если знаете ISBN, можно искать по нему."));
     });
-    // Merge only into blank fields or values supplied by the previous ISBN lookup.
+    // Заполняем только пустые поля или значения, подставленные предыдущим поиском ISBN.
     const auto showIsbn = [=](const BookLookupResult &result) {
         if (result.status != BookLookupStatus::Found) {
             isbnStatus->setText(result.status == BookLookupStatus::NotFound
