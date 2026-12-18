@@ -29,6 +29,9 @@ constexpr int REQUEST_INTERVAL_MS = 1000;
 constexpr int REQUEST_TIMEOUT_MS = 8000;
 constexpr int HTTP_OK = 200;
 constexpr int HTTP_TOO_MANY_REQUESTS = 429;
+constexpr int RESULT_DIALOG_WIDTH = 540;
+constexpr int RESULT_DIALOG_HEIGHT = 310;
+constexpr int ISBN_FIELD_MIN_WIDTH = 140;
 
 // Keep Enter in the ISBN field separate from the dialog's Save action.
 class IsbnLineEdit final : public QLineEdit
@@ -50,12 +53,14 @@ protected:
     }
 };
 
+// Remember a previous autofill so a new ISBN query won't erase user-entered text.
 struct AutoFill
 {
     QString title;
     QString author;
 };
 
+// A cache entry tracks its own age, independent of later requests.
 template <typename Result>
 struct CachedResult
 {
@@ -63,6 +68,7 @@ struct CachedResult
     QElapsedTimer age;
 };
 
+// Maintain separate typed caches for ISBN lookup and text search.
 template <typename Result>
 QCache<QString, CachedResult<Result>> &cache()
 {
@@ -70,6 +76,7 @@ QCache<QString, CachedResult<Result>> &cache()
     return entries;
 }
 
+// Reuse a result only within the configured cache lifetime.
 template <typename Result>
 std::optional<Result> cached(const QString &key)
 {
@@ -79,6 +86,7 @@ std::optional<Result> cached(const QString &key)
     return std::nullopt;
 }
 
+// Transfer ownership to QCache, which also frees evicted entries.
 template <typename Result>
 void remember(const QString &key, const Result &result)
 {
@@ -87,6 +95,7 @@ void remember(const QString &key, const Result &result)
     cache<Result>().insert(key, entry);
 }
 
+// Run one request with a timeout tied to the reply and a lifetime tied to the dialog.
 void requestData(QNetworkAccessManager *network, QDialog *dialog, const QUrl &url,
                  QLabel *status, const std::function<void(bool)> &setBusy,
                  const std::function<void(const QByteArray &)> &consume)
@@ -150,12 +159,13 @@ void requestData(QNetworkAccessManager *network, QDialog *dialog, const QUrl &ur
     });
 }
 
+// Only return a result when the user explicitly confirms a selection.
 std::optional<BookSearchHit> chooseBook(QDialog *parent, const QList<BookSearchHit> &matches)
 {
     QDialog picker(parent);
     picker.setObjectName(QStringLiteral("bookSearchResultDialog"));
     picker.setWindowTitle(QObject::tr("Результаты Open Library"));
-    picker.resize(540, 310);
+    picker.resize(RESULT_DIALOG_WIDTH, RESULT_DIALOG_HEIGHT);
     auto *layout = new QVBoxLayout(&picker);
     auto *label = new QLabel(QObject::tr("Выберите нужную книгу, затем нажмите «Подставить»."), &picker);
     label->setWordWrap(true);
@@ -190,6 +200,7 @@ std::optional<BookSearchHit> chooseBook(QDialog *parent, const QList<BookSearchH
 }
 }
 
+// Wire both search modes to the same title and author fields without saving the book.
 void addBookLookupFields(QDialog *dialog, QFormLayout *layout,
                          QLineEdit *title, QLineEdit *author, bool focusIsbn,
                          QNetworkAccessManager *networkOverride)
@@ -210,7 +221,7 @@ void addBookLookupFields(QDialog *dialog, QFormLayout *layout,
 
     auto *isbn = new IsbnLineEdit(dialog);
     isbn->setObjectName(QStringLiteral("bookIsbn"));
-    isbn->setMinimumWidth(140);
+    isbn->setMinimumWidth(ISBN_FIELD_MIN_WIDTH);
     isbn->setPlaceholderText(QObject::tr("10 или 13 символов"));
     auto *isbnSearch = new QPushButton(QObject::tr("Найти по ISBN"), dialog);
     isbnSearch->setObjectName(QStringLiteral("bookLookupButton"));

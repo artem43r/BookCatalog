@@ -17,12 +17,31 @@
 #include <QDBusPendingReply>
 #endif
 
+namespace {
+constexpr int PATH_DISPLAY_MS = 7000;
+#ifdef Q_OS_WIN
+constexpr int TRAY_UNAVAILABLE_DISPLAY_MS = 5000;
+#endif
+constexpr int NOTICE_DISPLAY_MS = 4000;
+#ifdef Q_OS_LINUX
+constexpr int DBUS_TIMEOUT_MS = 2500;
+#endif
+
+// Fall back to the same status message if either notification service is unavailable.
+void showNoticeInStatusBar(QMainWindow *window, const QString &message)
+{
+    qInfo().noquote() << message;
+    window->statusBar()->showMessage(message, NOTICE_DISPLAY_MS);
+}
+}
+
+// Install the platform-specific actions; Linux does not depend on a Windows tray.
 void setupCatalogPlatform(QMainWindow *window, QMenu *menu)
 {
     auto *paths=menu->addAction(QObject::tr("Пути данных"));
     QObject::connect(paths,&QAction::triggered,window,[window] {
         const auto path=QDir::toNativeSeparators(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
-        window->statusBar()->showMessage(path,7000);
+        window->statusBar()->showMessage(path, PATH_DISPLAY_MS);
         qInfo() << "Каталог данных:" << path;
     });
 
@@ -44,7 +63,7 @@ void setupCatalogPlatform(QMainWindow *window, QMenu *menu)
     }
     QObject::connect(toggle,&QAction::triggered,window,[window,tray] {
         if(tray && tray->isVisible()) window->hide();
-        else window->statusBar()->showMessage(QObject::tr("Системный трей недоступен."),5000);
+        else window->statusBar()->showMessage(QObject::tr("Системный трей недоступен."), TRAY_UNAVAILABLE_DISPLAY_MS);
     });
 #endif
 
@@ -59,7 +78,7 @@ void setupCatalogPlatform(QMainWindow *window, QMenu *menu)
         const auto message=QObject::tr("Уведомление BookCatalog");
 #ifdef Q_OS_WIN
         if(tray && tray->isVisible() && QSystemTrayIcon::supportsMessages()) {
-            tray->showMessage(title,message,QSystemTrayIcon::Information,4000);
+            tray->showMessage(title,message,QSystemTrayIcon::Information, NOTICE_DISPLAY_MS);
             return;
         }
 #elif defined(Q_OS_LINUX)
@@ -67,16 +86,16 @@ void setupCatalogPlatform(QMainWindow *window, QMenu *menu)
         if(bus.isConnected()) {
             auto msg=QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.Notifications"),
                 QStringLiteral("/org/freedesktop/Notifications"),QStringLiteral("org.freedesktop.Notifications"),QStringLiteral("Notify"));
-            msg.setArguments({QStringLiteral("BookCatalog"),QVariant::fromValue(uint(0)),QString(),title,message,QStringList(),QVariantMap(),4000});
-            auto *watcher=new QDBusPendingCallWatcher(bus.asyncCall(msg,2500),window);
+            msg.setArguments({QStringLiteral("BookCatalog"),QVariant::fromValue(uint(0)),QString(),title,message,QStringList(),QVariantMap(),NOTICE_DISPLAY_MS});
+            auto *watcher=new QDBusPendingCallWatcher(bus.asyncCall(msg, DBUS_TIMEOUT_MS),window);
             QObject::connect(watcher,&QDBusPendingCallWatcher::finished,window,[window,message](QDBusPendingCallWatcher *w) {
-                if(w->isError()) { qInfo().noquote() << message; window->statusBar()->showMessage(message,4000); }
+                if (w->isError())
+                    showNoticeInStatusBar(window, message);
                 w->deleteLater();
             });
             return;
         }
 #endif
-        qInfo().noquote() << message;
-        window->statusBar()->showMessage(message,4000);
+        showNoticeInStatusBar(window, message);
     });
 }

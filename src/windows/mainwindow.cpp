@@ -57,11 +57,37 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
+namespace {
+constexpr int INITIAL_WIDTH = 850;
+constexpr int INITIAL_HEIGHT = 600;
+constexpr int CONTENT_MARGIN = 18;
+constexpr int CONTENT_SPACING = 12;
+constexpr int HEADING_POINT_SIZE = 18;
+constexpr int FADE_DURATION_MS = 220;
+constexpr int SUCCESS_STATUS_MS = 3000;
+constexpr int IMPORT_STATUS_MS = 4500;
+constexpr int PROGRESS_COMPLETE_PERCENT = 100;
+constexpr int BOOK_FIELD_COUNT = 4;
+constexpr int BOOK_ID_COLUMN = 4;
+constexpr int GENRE_COLUMN = 2;
+
+// Replace the destination only after all bytes have been written successfully.
+bool writeExportFile(const QString &path, const QByteArray &contents, QString &error)
+{
+    QSaveFile file(path);
+    if (file.open(QIODevice::WriteOnly) && file.write(contents) == contents.size() && file.commit())
+        return true;
+    error = file.errorString();
+    return false;
+}
+}
+
+// Restore the user layout only after the actions and widgets exist.
 MainWindow::MainWindow(QWidget *parent, const QString &databasePath)
     : QMainWindow(parent)
 {
     setWindowTitle(QStringLiteral("Каталог книг"));
-    resize(850, 600);
+    resize(INITIAL_WIDTH, INITIAL_HEIGHT);
     createActions();
     createMenus();
     createToolBar();
@@ -79,6 +105,7 @@ MainWindow::MainWindow(QWidget *parent, const QString &databasePath)
     statusBar()->showMessage(QStringLiteral("Каталог готов."));
 }
 
+// Release the model before removing the connection it holds.
 MainWindow::~MainWindow()
 {
     m_proxy->setSourceModel(nullptr);
@@ -86,6 +113,7 @@ MainWindow::~MainWindow()
     QSqlDatabase::removeDatabase(QStringLiteral("book-catalog"));
 }
 
+// Persist presentation preferences; book edits are committed when accepted.
 void MainWindow::closeEvent(QCloseEvent *event)
 {
     QSettings settings;
@@ -94,6 +122,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
     QMainWindow::closeEvent(event);
 }
 
+// Act once per shortcut press and leave shortcuts in modal dialogs alone.
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 {
     if (event->type() == QEvent::KeyPress && QApplication::activeWindow() == this) {
@@ -112,6 +141,7 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
     return QMainWindow::eventFilter(watched, event);
 }
 
+// Share one set of actions between shortcuts, menus and the toolbar.
 void MainWindow::createActions()
 {
     m_newAction = new QAction(QIcon(QStringLiteral(":/book.png")), tr("Новая книга"), this);
@@ -138,6 +168,7 @@ void MainWindow::createActions()
     connect(m_aboutAction, &QAction::triggered, this, &MainWindow::showAbout);
 }
 
+// Wire the file, editing and service operations to the shared actions.
 void MainWindow::createMenus()
 {
     QMenu *fileMenu = menuBar()->addMenu(QStringLiteral("Файл"));
@@ -178,6 +209,7 @@ void MainWindow::createMenus()
     theme->setChecked(QSettings().value(QStringLiteral("darkTheme"), false).toBool());
 }
 
+// Load the bundled stylesheet or restore the native Qt palette.
 void MainWindow::applyTheme(bool dark)
 {
     m_dark = dark;
@@ -185,6 +217,7 @@ void MainWindow::applyTheme(bool dark)
     setStyleSheet(dark && style.open(QIODevice::ReadOnly) ? QString::fromUtf8(style.readAll()) : QString());
 }
 
+// Expose the primary editing actions without duplicating their handlers.
 void MainWindow::createToolBar()
 {
     QToolBar *toolBar = addToolBar(QStringLiteral("Основные действия"));
@@ -194,18 +227,19 @@ void MainWindow::createToolBar()
     toolBar->addAction(m_searchAction);
 }
 
+// Connect search and genre controls to the proxy model, not to the storage rows.
 void MainWindow::createCentralWidget()
 {
     QWidget *central = new QWidget(this);
     setCentralWidget(central);
 
     auto *rootLayout = new QVBoxLayout(central);
-    rootLayout->setContentsMargins(18, 18, 18, 18);
-    rootLayout->setSpacing(12);
+    rootLayout->setContentsMargins(CONTENT_MARGIN, CONTENT_MARGIN, CONTENT_MARGIN, CONTENT_MARGIN);
+    rootLayout->setSpacing(CONTENT_SPACING);
 
     auto *heading = new QLabel(QStringLiteral("Каталог книг"), central);
     QFont headingFont = heading->font();
-    headingFont.setPointSize(18);
+    headingFont.setPointSize(HEADING_POINT_SIZE);
     headingFont.setBold(true);
     heading->setFont(headingFont);
     rootLayout->addWidget(heading);
@@ -231,7 +265,7 @@ void MainWindow::createCentralWidget()
         const auto previous = m_filterGenre->currentData().toString();
         QSet<QString> distinct;
         for (int row = 0; row < m_books->rowCount(); ++row)
-            distinct.insert(m_books->index(row, 2).data().toString());
+            distinct.insert(m_books->index(row, GENRE_COLUMN).data().toString());
         auto genres = distinct.values();
         genres.sort(Qt::CaseInsensitive);
         const QSignalBlocker guard(m_filterGenre);
@@ -250,7 +284,7 @@ void MainWindow::createCentralWidget()
     m_table = new QTableView(central);
     m_table->setObjectName(QStringLiteral("catalogTable"));
     m_table->setModel(m_proxy);
-    m_table->hideColumn(4);
+    m_table->hideColumn(BOOK_ID_COLUMN);
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_table->setSelectionMode(QAbstractItemView::SingleSelection);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -283,6 +317,7 @@ void MainWindow::createCentralWidget()
     rootLayout->addWidget(new GenreChart(m_books, central));
 }
 
+// Open SQLite and seed demonstration books only when creating a new catalog.
 void MainWindow::createModel(const QString &databasePath)
 {
     QString path = databasePath;
@@ -326,6 +361,7 @@ void MainWindow::createModel(const QString &databasePath)
         });
 }
 
+// Refresh the source model, fetching all rows for filtering and export.
 void MainWindow::reloadBooks()
 {
     auto *model = static_cast<QSqlTableModel *>(m_books);
@@ -337,6 +373,7 @@ void MainWindow::reloadBooks()
         model->fetchMore();
 }
 
+// Copy user-visible fields from the source model; database identity is separate.
 Book MainWindow::bookAt(int row) const
 {
     return {m_books->index(row, 0).data().toString(), m_books->index(row, 1).data().toString(),
@@ -376,12 +413,13 @@ bool MainWindow::writeBooks(const QList<Book> &books, std::optional<qint64> book
     return true;
 }
 
+// Capture the stable SQLite identifier before opening the modal editor.
 void MainWindow::editBook(int sourceRow, bool focusIsbn)
 {
     std::optional<qint64> bookId;
     if (sourceRow >= 0) {
         bool ok = false;
-        const qint64 id = m_books->index(sourceRow, 4).data().toLongLong(&ok);
+        const qint64 id = m_books->index(sourceRow, BOOK_ID_COLUMN).data().toLongLong(&ok);
         if (!ok)
             return;
         bookId = id;
@@ -405,7 +443,7 @@ void MainWindow::editBook(int sourceRow, bool focusIsbn)
         input->setValidator(new QRegularExpressionValidator(BookValidation::textExpression(), input));
     auto *rating = new QSpinBox(&dialog);
     rating->setObjectName(QStringLiteral("bookRating"));
-    rating->setRange(1, 5);
+    rating->setRange(BookValidation::MIN_RATING, BookValidation::MAX_RATING);
     rating->setValue(book.rating);
     layout->addRow(tr("Название"), title);
     layout->addRow(tr("Автор"), author);
@@ -418,8 +456,12 @@ void MainWindow::editBook(int sourceRow, bool focusIsbn)
     buttons->button(QDialogButtonBox::Cancel)->setText(tr("Отмена"));
     layout->addRow(buttons);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    const auto bookFromForm = [&] {
+        return Book{title->text().trimmed(), author->text().trimmed(),
+                    genre->currentText().trimmed(), rating->value()};
+    };
     connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
-        if (!BookValidation::isValid({title->text().trimmed(), author->text().trimmed(), genre->currentText().trimmed(), rating->value()})) {
+        if (!BookValidation::isValid(bookFromForm())) {
             qWarning("Неверные поля в форме книги");
             QMessageBox::warning(&dialog, tr("Проверьте поля"), tr("Укажите название, автора и жанр."));
             return;
@@ -428,23 +470,23 @@ void MainWindow::editBook(int sourceRow, bool focusIsbn)
     });
     dialog.setWindowOpacity(0.0);
     QPropertyAnimation fade(&dialog, "windowOpacity");
-    fade.setDuration(220);
+    fade.setDuration(FADE_DURATION_MS);
     fade.setStartValue(0.0);
     fade.setEndValue(1.0);
     fade.start();
     if (dialog.exec() == QDialog::Accepted) {
-        if (storeBook({title->text().trimmed(), author->text().trimmed(),
-                       genre->currentText().trimmed(), rating->value()}, bookId))
-            showTemporaryStatus(tr("Книга сохранена"), 3000);
+        if (storeBook(bookFromForm(), bookId))
+            showTemporaryStatus(tr("Книга сохранена"), SUCCESS_STATUS_MS);
     }
 }
 
+// Map the selected proxy row to its source identifier before confirming deletion.
 void MainWindow::deleteSelected()
 {
     const auto index = m_proxy->mapToSource(m_table->currentIndex());
     if (!index.isValid())
         return;
-    const QVariant id = m_books->index(index.row(), 4).data();
+    const QVariant id = m_books->index(index.row(), BOOK_ID_COLUMN).data();
     if (QMessageBox::question(this, tr("Удаление"), tr("Удалить выбранную книгу?")) != QMessageBox::Yes)
         return;
 
@@ -463,7 +505,7 @@ void MainWindow::deleteSelected()
     }
     reloadBooks();
     qInfo() << "Книга удалена, ID:" << id;
-    showTemporaryStatus(tr("Книга удалена"), 3000);
+    showTemporaryStatus(tr("Книга удалена"), SUCCESS_STATUS_MS);
 }
 
 void MainWindow::clearForm()
@@ -477,6 +519,7 @@ void MainWindow::showSearch()
     m_search->selectAll();
 }
 
+// Replace the old effect so rapid status changes cannot overlap animations.
 void MainWindow::showTemporaryStatus(const QString &message, int durationMs)
 {
     auto *bar = statusBar();
@@ -484,7 +527,7 @@ void MainWindow::showTemporaryStatus(const QString &message, int durationMs)
     auto *effect = new QGraphicsOpacityEffect(bar);
     bar->setGraphicsEffect(effect);
     auto *fade = new QPropertyAnimation(effect, "opacity", effect);
-    fade->setDuration(220);
+    fade->setDuration(FADE_DURATION_MS);
     fade->setStartValue(0.0);
     fade->setEndValue(1.0);
     fade->start(QAbstractAnimation::DeleteWhenStopped);
@@ -498,15 +541,30 @@ void MainWindow::showAbout()
 }
 
 namespace {
+// Parse a text row without silently replacing invalid fields.
+std::optional<Book> parseTextBook(const QStringList &fields)
+{
+    if (fields.size() != BOOK_FIELD_COUNT)
+        return std::nullopt;
+    bool validRating = false;
+    const int rating = fields.at(3).toInt(&validRating);
+    Book book{fields.at(0).trimmed(), fields.at(1).trimmed(), fields.at(2).trimmed(), rating};
+    if (!validRating || !BookValidation::isValid(book))
+        return std::nullopt;
+    return book;
+}
+
+// Background import returns either the full batch or one actionable error.
 struct TextImport
 {
     QList<Book> books;
     QString error;
 };
 
+// Parse TSV in the worker thread and report progress without touching SQLite.
 void parseBooks(QPromise<TextImport> &promise, const QString &path)
 {
-    promise.setProgressRange(0, 100);
+    promise.setProgressRange(0, PROGRESS_COMPLETE_PERCENT);
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         promise.addResult(TextImport{{}, file.errorString()});
@@ -527,25 +585,24 @@ void parseBooks(QPromise<TextImport> &promise, const QString &path)
         if (text.isEmpty())
             continue;
         const auto parts = text.split(u'\t');
-        bool validRating = false;
-        const int rating = parts.size() == 4 ? parts[3].toInt(&validRating) : 0;
-        if (parts.size() != 4 || parts[0].trimmed().isEmpty() || parts[1].trimmed().isEmpty()
-            || parts[2].trimmed().isEmpty() || !validRating || rating < 1 || rating > 5) {
+        const auto book = parseTextBook(parts);
+        if (!book) {
             promise.addResult(TextImport{{}, QObject::tr("Ошибка формата в строке %1").arg(line)});
             return;
         }
-        result.books.append({parts[0].trimmed(), parts[1].trimmed(), parts[2].trimmed(), rating});
-        const int progress = int(100.0 * file.pos() / size);
+        result.books.append(*book);
+        const int progress = int(double(PROGRESS_COMPLETE_PERCENT) * file.pos() / size);
         if (progress != previous) {
             promise.setProgressValue(progress);
             previous = progress;
         }
     }
-    promise.setProgressValue(100);
+    promise.setProgressValue(PROGRESS_COMPLETE_PERCENT);
     promise.addResult(std::move(result));
 }
 }
 
+// Keep file parsing off the UI thread, then commit the validated batch on the UI thread.
 void MainWindow::importText()
 {
     const QString path = QFileDialog::getOpenFileName(this, tr("Импорт списка книг"), {},
@@ -554,7 +611,7 @@ void MainWindow::importText()
         return;
 
     auto *watcher = new QFutureWatcher<TextImport>(this);
-    auto *progress = new QProgressDialog(tr("Чтение списка книг…"), tr("Отмена"), 0, 100, this);
+    auto *progress = new QProgressDialog(tr("Чтение списка книг…"), tr("Отмена"), 0, PROGRESS_COMPLETE_PERCENT, this);
     progress->setWindowModality(Qt::WindowModal);
     progress->setAutoClose(false);
     progress->setAutoReset(false);
@@ -569,7 +626,7 @@ void MainWindow::importText()
             if (!result.error.isEmpty())
                 QMessageBox::warning(this, tr("Ошибка импорта"), result.error);
             else if (appendBooks(result.books))
-                showTemporaryStatus(tr("Импортировано книг: %1").arg(result.books.size()), 4500);
+                showTemporaryStatus(tr("Импортировано книг: %1").arg(result.books.size()), IMPORT_STATUS_MS);
         }
         progress->deleteLater();
         watcher->deleteLater();
@@ -578,6 +635,7 @@ void MainWindow::importText()
     progress->show();
 }
 
+// Encode a snapshot of the complete source model, not merely the visible filter.
 void MainWindow::exportJson()
 {
     const QString path = QFileDialog::getSaveFileName(this, tr("Экспорт каталога"), {},
@@ -589,14 +647,15 @@ void MainWindow::exportJson()
     for (int row = 0; row < m_books->rowCount(); ++row)
         books.append(bookAt(row));
     const QByteArray contents = CatalogJson::encode(books);
-    QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly) || file.write(contents) != contents.size() || !file.commit()) {
-        QMessageBox::warning(this, tr("Ошибка экспорта"), file.errorString());
+    QString error;
+    if (!writeExportFile(path, contents, error)) {
+        QMessageBox::warning(this, tr("Ошибка экспорта"), error);
         return;
     }
-    showTemporaryStatus(tr("JSON сохранён"), 3000);
+    showTemporaryStatus(tr("JSON сохранён"), SUCCESS_STATUS_MS);
 }
 
+// Validate the entire document before submitting it as one batch.
 void MainWindow::importJson()
 {
     const QString path = QFileDialog::getOpenFileName(this, tr("Импорт каталога"), {},
@@ -617,17 +676,19 @@ void MainWindow::importJson()
         return;
     }
     if (appendBooks(decoded.books))
-        showTemporaryStatus(tr("Импортировано книг: %1").arg(decoded.books.size()), 4500);
+        showTemporaryStatus(tr("Импортировано книг: %1").arg(decoded.books.size()), IMPORT_STATUS_MS);
 }
 
 // CSV с двойными кавычками: запятые внутри поля не разделяют колонки.
 namespace {
+// Escape embedded quotes before surrounding a CSV value with quotes.
 QString csvCell(QString value)
 {
     value.replace(u'"', QStringLiteral("\"\""));
     return u'"' + value + u'"';
 }
 
+// Track quoted fields separately because their delimiters are literal content.
 bool readCsv(const QString &source, QList<QStringList> &rows)
 {
     QString field;
@@ -660,6 +721,7 @@ bool readCsv(const QString &source, QList<QStringList> &rows)
 }
 }
 
+// Quote text columns and write the complete catalog as UTF-8 CSV.
 void MainWindow::exportCsv()
 {
     const auto path=QFileDialog::getSaveFileName(this,tr("Экспорт каталога"),{},tr("CSV (*.csv)"));
@@ -669,13 +731,15 @@ void MainWindow::exportCsv()
         const auto b=bookAt(i);
         bytes+=(QStringList{csvCell(b.title),csvCell(b.author),csvCell(b.genre),QString::number(b.rating)}.join(u',')+QStringLiteral("\r\n")).toUtf8();
     }
-    QSaveFile f(path);
-    if(!f.open(QIODevice::WriteOnly) || f.write(bytes)!=bytes.size() || !f.commit()) {
-        QMessageBox::warning(this,tr("Ошибка экспорта"),f.errorString()); return;
+    QString error;
+    if (!writeExportFile(path, bytes, error)) {
+        QMessageBox::warning(this, tr("Ошибка экспорта"), error);
+        return;
     }
-    showTemporaryStatus(tr("CSV сохранён"),3000);
+    showTemporaryStatus(tr("CSV сохранён"), SUCCESS_STATUS_MS);
 }
 
+// Check the header and every row before passing the batch to storage.
 void MainWindow::importCsv()
 {
     const auto path=QFileDialog::getOpenFileName(this,tr("Импорт каталога"),{},tr("CSV (*.csv)"));
@@ -690,14 +754,13 @@ void MainWindow::importCsv()
     }
     QList<Book> books;
     for(qsizetype i=1;i<rows.size();++i) {
-        const auto &r=rows[i];
-        bool ok=false;
-        const int rating=r.size()==4 ? r[3].toInt(&ok) : 0;
-        if(!ok || rating<1 || rating>5 || r[0].trimmed().isEmpty() || r[1].trimmed().isEmpty() || r[2].trimmed().isEmpty()) {
-            QMessageBox::warning(this,tr("Ошибка формата"),tr("Проверьте запись №%1. Каталог не изменён.").arg(i)); return;
+        const auto book = parseTextBook(rows.at(i));
+        if (!book) {
+            QMessageBox::warning(this,tr("Ошибка формата"),tr("Проверьте запись №%1. Каталог не изменён.").arg(i));
+            return;
         }
-        books.append({r[0].trimmed(),r[1].trimmed(),r[2].trimmed(),rating});
+        books.append(*book);
     }
-    if(appendBooks(books)) showTemporaryStatus(tr("Импортировано книг: %1").arg(books.size()),4500);
+    if(appendBooks(books)) showTemporaryStatus(tr("Импортировано книг: %1").arg(books.size()), IMPORT_STATUS_MS);
 }
 
