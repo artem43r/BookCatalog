@@ -72,8 +72,11 @@ cd "$HOME/bookcatalog-lr18-search/BookCatalog-Linux"
 | Файл | Что менять здесь |
 | --- | --- |
 | [`src/main.cpp`](../src/main.cpp) | Точка входа, имена программы и организации, установка журнала Qt. |
-| [`src/windows/mainwindow.h`](../src/windows/mainwindow.h), [`mainwindow.cpp`](../src/windows/mainwindow.cpp) | Окно и действия, SQLite, поиск, диаграмма жанров и файловый обмен. |
+| [`src/windows/mainwindow.h`](../src/windows/mainwindow.h), [`mainwindow.cpp`](../src/windows/mainwindow.cpp) | Окно, действия и привязка модели к UI. |
 | [`src/models/bookvalidation.h`](../src/models/bookvalidation.h) | `Book` и общая проверка обязательных полей и диапазона рейтинга. |
+| [`src/storage/catalogstorage.cpp`](../src/storage/catalogstorage.cpp) | Схема SQLite, транзакции, подготовленные запросы и обработка устаревших ID. |
+| [`src/core/catalogjson.cpp`](../src/core/catalogjson.cpp) | Кодирование и полная проверка JSON до вставки. |
+| [`src/models/catalogfilter.h`](../src/models/catalogfilter.h) и [`src/widgets/genrechart.h`](../src/widgets/genrechart.h) | Фильтрация модели и диаграмма. |
 | [`tests/tst_bookcatalog.cpp`](../tests/tst_bookcatalog.cpp) | Qt Test: проверка полей, виджетов и SQLite во временной базе. |
 | [`src/network/catalogsync.cpp`](../src/network/catalogsync.cpp) | Диалог и обмен небольшими снимками каталога по UDP. |
 | [`src/api/catalogbooklookup.cpp`](../src/api/catalogbooklookup.cpp) | Проверка запросов и разбор ответа [Open Library Search API](https://openlibrary.org/dev/docs/api/search). |
@@ -86,7 +89,7 @@ cd "$HOME/bookcatalog-lr18-search/BookCatalog-Linux"
 
 `MainWindow` по умолчанию использует каталог данных приложения. Тесты передают явный путь к временной SQLite-базе, а для `QSettings` задают отдельный временный каталог.
 
-Папка `src/windows/` названа по размещению кода окон. Основной интерфейс и большинство файлов этой папки общие для Windows и Linux. Отличающееся поведение локализовано в `catalogplatform.cpp` и соответствующей ветке CMake.
+`src/windows/` содержит общее окно и адаптер системных уведомлений. Бизнес-логика и хранилище вынесены в `src/core/` и `src/storage/`; сетевой обмен и разбор Open Library — в `src/network/` и `src/api/`. Для повторяемой упаковки и ASan см. [сценарии сборки](packaging.md).
 
 ## Диагностика
 
