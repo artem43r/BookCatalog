@@ -1,4 +1,5 @@
 #include "catalogstorage.h"
+#include "catalogcolumns.h"
 
 #include <QSqlError>
 #include <QSqlQuery>
@@ -9,6 +10,7 @@ namespace {
 
 constexpr int ONE_RECORD = 1;
 
+// Report the original Qt database error without coupling storage to UI messages.
 Result queryError(const QSqlError &error)
 {
     return {Status::DatabaseError, error.text()};
@@ -22,6 +24,7 @@ public:
     Transaction(const Transaction &) = delete;
     Transaction &operator=(const Transaction &) = delete;
 
+    // Ensure every early return rolls back the batch unless its commit succeeded.
     ~Transaction()
     {
         if (m_active)
@@ -30,6 +33,7 @@ public:
 
     bool isActive() const { return m_active; }
 
+    // Keep rollback armed if the database refuses to commit.
     bool commit()
     {
         if (!m_active || !m_db.commit())
@@ -45,6 +49,7 @@ private:
 
 } // namespace
 
+// Create a schema only when absent; keep existing databases intact.
 Result ensureSchema(QSqlDatabase db)
 {
     if (!db.isOpen())
@@ -58,6 +63,7 @@ Result ensureSchema(QSqlDatabase db)
     return {};
 }
 
+// Validate before opening a transaction; a rejected row must not leave a partial import.
 Result writeBooks(QSqlDatabase db, const QList<Book> &books, std::optional<qint64> bookId)
 {
     if (books.isEmpty() && !bookId)
@@ -83,12 +89,12 @@ Result writeBooks(QSqlDatabase db, const QList<Book> &books, std::optional<qint6
         return queryError(query.lastError());
 
     for (const Book &book : books) {
-        query.bindValue(0, book.title);
-        query.bindValue(1, book.author);
-        query.bindValue(2, book.genre);
-        query.bindValue(3, book.rating);
+        query.bindValue(CatalogColumns::TITLE, book.title);
+        query.bindValue(CatalogColumns::AUTHOR, book.author);
+        query.bindValue(CatalogColumns::GENRE, book.genre);
+        query.bindValue(CatalogColumns::RATING, book.rating);
         if (bookId)
-            query.bindValue(4, *bookId);
+            query.bindValue(CatalogColumns::ID, *bookId);
         if (!query.exec())
             return queryError(query.lastError());
         if (bookId && query.numRowsAffected() != ONE_RECORD)
@@ -100,6 +106,7 @@ Result writeBooks(QSqlDatabase db, const QList<Book> &books, std::optional<qint6
     return {};
 }
 
+// Delete by database identity, not by the visible row after sorting or filtering.
 Result deleteBook(QSqlDatabase db, qint64 id)
 {
     if (!db.isOpen())

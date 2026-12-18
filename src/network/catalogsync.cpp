@@ -1,5 +1,6 @@
 #include "catalogsync.h"
 #include "bookvalidation.h"
+#include "catalogcolumns.h"
 #include <QDialog>
 #include <QFormLayout>
 #include <QHostAddress>
@@ -21,8 +22,9 @@ constexpr int MIN_PORT = 1024;
 constexpr int MAX_PORT = 65535;
 constexpr int DEFAULT_LISTEN_PORT = 45454;
 constexpr int DEFAULT_PEER_PORT = 45456;
-constexpr qsizetype BOOK_FIELD_COUNT = 4;
 constexpr auto SNAPSHOT_TYPE = "book-catalog";
+constexpr auto DEFAULT_PEER_ADDRESS = "127.0.0.1";
+constexpr int NO_ACCEPTED_REVISION = 0;
 
 // Keep the wire format and the key used to deduplicate received books in sync.
 QJsonArray bookFields(const Book &book)
@@ -30,12 +32,14 @@ QJsonArray bookFields(const Book &book)
     return {book.title, book.author, book.genre, book.rating};
 }
 
+// Use compact JSON for a stable, delimiter-safe duplicate key.
 QByteArray bookKey(const Book &book)
 {
     return QJsonDocument(bookFields(book)).toJson(QJsonDocument::Compact);
 }
 }
 
+// Own socket lifetime in the dialog while delegating storage of new rows to the caller.
 void syncCatalog(QWidget *parent, const QList<Book> &books,
                  const std::function<bool(const QList<Book>&)> &apply)
 {
@@ -47,7 +51,7 @@ void syncCatalog(QWidget *parent, const QList<Book> &books,
     local.setValue(DEFAULT_LISTEN_PORT);
     remote.setRange(MIN_PORT, MAX_PORT);
     remote.setValue(DEFAULT_PEER_PORT);
-    QLineEdit host(QStringLiteral("127.0.0.1"));
+    QLineEdit host(QString::fromLatin1(DEFAULT_PEER_ADDRESS));
     QLabel status(QObject::tr("Сначала запустите приём на двух экземплярах. Не используйте открытый Интернет."));
     status.setWordWrap(true);
     QPushButton listen(QObject::tr("Начать приём")), send(QObject::tr("Отправить снимок каталога"));
@@ -61,12 +65,13 @@ void syncCatalog(QWidget *parent, const QList<Book> &books,
     QSet<QByteArray> existing;
     for (const auto &b : books) existing.insert(bookKey(b));
     const auto sender = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    int revision = 0;
+    int revision = NO_ACCEPTED_REVISION;
     QObject::connect(&listen, &QPushButton::clicked, &d, [&] {
         socket.close();
         status.setText(socket.bind(QHostAddress::AnyIPv4, quint16(local.value()), QUdpSocket::DontShareAddress)
                        ? QObject::tr("Приём запущен.") : socket.errorString());
     });
+    // Send only a small IPv4 unicast snapshot; UDP cannot acknowledge delivery.
     QObject::connect(&send, &QPushButton::clicked, &d, [&] {
         QHostAddress address;
         if (!address.setAddress(host.text().trimmed()) || address.protocol() != QAbstractSocket::IPv4Protocol || address == QHostAddress::Broadcast || address.isMulticast()) {
@@ -88,6 +93,7 @@ void syncCatalog(QWidget *parent, const QList<Book> &books,
         status.setText(socket.writeDatagram(bytes,address,quint16(remote.value())) == bytes.size()
                        ? QObject::tr("Снимок отправлен. UDP не подтверждает доставку.") : socket.errorString());
     });
+    // Reject invalid or repeated revisions before applying a complete batch.
     QObject::connect(&socket, &QUdpSocket::readyRead, &d, [&] {
         while (socket.hasPendingDatagrams()) {
             if (socket.pendingDatagramSize() > MAX_DATAGRAM_BYTES) { socket.readDatagram(nullptr, 0); continue; }
@@ -97,19 +103,21 @@ void syncCatalog(QWidget *parent, const QList<Book> &books,
             const auto id = o.value("sender").toString();
             const int v = o.value("revision").toInt();
             if (o.value("type") != QJsonValue(SNAPSHOT_TYPE) || QUuid(id).isNull()
-                || id == sender || v <= last.value(id) || !o.value("books").isArray()) continue;
+                || id == sender || v <= last.value(id, NO_ACCEPTED_REVISION) || !o.value("books").isArray()) continue;
             const auto rows = o.value("books").toArray();
             QList<Book> ready;
             QSet<QByteArray> pending;
             bool valid = true;
             for (const auto &item : rows) {
                 const auto a = item.toArray();
-                if (a.size() != BOOK_FIELD_COUNT) {
+                if (a.size() != CatalogColumns::BOOK_FIELD_COUNT) {
                     valid = false;
                     break;
                 }
-                const Book b{a[0].toString().trimmed(), a[1].toString().trimmed(),
-                             a[2].toString().trimmed(), a[3].toInt()};
+                const Book b{a[CatalogColumns::TITLE].toString().trimmed(),
+                             a[CatalogColumns::AUTHOR].toString().trimmed(),
+                             a[CatalogColumns::GENRE].toString().trimmed(),
+                             a[CatalogColumns::RATING].toInt()};
                 if (!BookValidation::isValid(b)) {
                     valid = false;
                     break;

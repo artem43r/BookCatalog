@@ -6,6 +6,7 @@
 #include <QStringList>
 #include <QUrlQuery>
 #include <algorithm>
+#include <optional>
 
 namespace {
 constexpr int ISBN_10_LENGTH = 10;
@@ -14,14 +15,28 @@ constexpr int ISBN_10_MODULUS = 11;
 constexpr int ISBN_13_MODULUS = 10;
 constexpr int ISBN_13_ODD_WEIGHT = 1;
 constexpr int ISBN_13_EVEN_WEIGHT = 3;
+constexpr int ISBN_13_WEIGHT_PERIOD = 2;
+constexpr auto BOOKLAND_PREFIX_FIRST = "978";
+constexpr auto BOOKLAND_PREFIX_SECOND = "979";
 constexpr int MAX_SEARCH_RESULTS = 8;
 
+// Both lookup modes consume the same Open Library response envelope.
+std::optional<QJsonArray> searchDocuments(const QByteArray &json)
+{
+    const auto docs = QJsonDocument::fromJson(json).object().value(QStringLiteral("docs"));
+    if (!docs.isArray())
+        return std::nullopt;
+    return docs.toArray();
+}
+
+// Collapse display whitespace and reject embedded NULs before showing API text.
 QString usableText(const QJsonValue &value)
 {
     const QString text = value.toString().simplified();
     return text.contains(QChar(u'\0')) ? QString() : text;
 }
 
+// Preserve author order while removing empty and repeated names.
 QString usableAuthors(const QJsonArray &values)
 {
     QStringList authors;
@@ -33,6 +48,7 @@ QString usableAuthors(const QJsonArray &values)
     return authors.join(QStringLiteral(", "));
 }
 
+// Read the two common display fields from an Open Library result.
 BookSearchHit bookHit(const QJsonObject &object)
 {
     return {usableText(object.value(QStringLiteral("title"))),
@@ -40,6 +56,7 @@ BookSearchHit bookHit(const QJsonObject &object)
 }
 }
 
+// Remove ISBN display separators, then apply the checksum of the matching ISBN format.
 QString normalizeBookIsbn(const QString &input)
 {
     QString isbn;
@@ -53,7 +70,8 @@ QString normalizeBookIsbn(const QString &input)
 
     const bool isbn10 = isbn.size() == ISBN_10_LENGTH;
     if (!isbn10 && (isbn.size() != ISBN_13_LENGTH
-        || (!isbn.startsWith(QStringLiteral("978")) && !isbn.startsWith(QStringLiteral("979")))))
+        || (!isbn.startsWith(QLatin1StringView(BOOKLAND_PREFIX_FIRST))
+            && !isbn.startsWith(QLatin1StringView(BOOKLAND_PREFIX_SECOND)))))
         return {};
 
     int sum = 0;
@@ -68,20 +86,21 @@ QString normalizeBookIsbn(const QString &input)
             return {};
         // ISBN-10 uses descending weights; ISBN-13 alternates 1 and 3.
         const int weight = isbn10 ? ISBN_10_LENGTH - int(i)
-                                  : (i % 2 == 0 ? ISBN_13_ODD_WEIGHT : ISBN_13_EVEN_WEIGHT);
+                                  : (i % ISBN_13_WEIGHT_PERIOD == 0 ? ISBN_13_ODD_WEIGHT : ISBN_13_EVEN_WEIGHT);
         sum += digit * weight;
     }
     return sum % (isbn10 ? ISBN_10_MODULUS : ISBN_13_MODULUS) == 0 ? isbn : QString();
 }
 
+// ISBN lookup accepts only an exact edition, even if the API returned broader matches.
 BookLookupResult parseBookLookupResponse(const QByteArray &json, const QString &isbn)
 {
-    const auto docs = QJsonDocument::fromJson(json).object().value(QStringLiteral("docs"));
-    if (!docs.isArray() || isbn.isEmpty())
+    const auto docs = searchDocuments(json);
+    if (!docs || isbn.isEmpty())
         return {};
 
     bool matched = false;
-    for (const auto doc : docs.toArray()) {
+    for (const auto doc : *docs) {
         if (!doc.isObject())
             return {};
         const auto object = doc.toObject();
@@ -103,6 +122,7 @@ BookLookupResult parseBookLookupResponse(const QByteArray &json, const QString &
     return {matched ? BookLookupStatus::InvalidResponse : BookLookupStatus::NotFound, {}, {}};
 }
 
+// Encode title and author separately so neither field can change the query structure.
 QUrl makeBookSearchUrl(const QString &title, const QString &author)
 {
     const QString name = title.simplified();
@@ -122,16 +142,17 @@ QUrl makeBookSearchUrl(const QString &title, const QString &author)
     return url;
 }
 
+// Keep API relevance order and skip duplicates without consuming the display limit.
 BookSearchResult parseBookSearchResponse(const QByteArray &json)
 {
-    const auto docs = QJsonDocument::fromJson(json).object().value(QStringLiteral("docs"));
-    if (!docs.isArray())
+    const auto docs = searchDocuments(json);
+    if (!docs)
         return {};
-    if (docs.toArray().isEmpty())
+    if (docs->isEmpty())
         return {BookSearchStatus::NotFound, {}};
 
     QList<BookSearchHit> matches;
-    for (const auto doc : docs.toArray()) {
+    for (const auto doc : *docs) {
         const auto candidate = bookHit(doc.toObject());
         if (candidate.title.isEmpty())
             continue;
