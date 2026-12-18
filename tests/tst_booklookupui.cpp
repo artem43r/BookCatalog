@@ -17,6 +17,7 @@
 #include <utility>
 
 namespace {
+// Simulates an asynchronous Qt reply with deterministic status and body.
 class FixtureReply final : public QNetworkReply
 {
 public:
@@ -43,6 +44,7 @@ public:
         });
     }
 
+    // Complete a cancelled request once and expose cancellation to the client.
     void abort() override
     {
         if (!isFinished()) {
@@ -58,6 +60,7 @@ public:
     }
 
 protected:
+    // Supply remaining fixture bytes in the chunks requested by Qt.
     qint64 readData(char *data, qint64 maxSize) override
     {
         const qint64 n = qMin(maxSize, qint64(m_body.size()) - m_offset);
@@ -73,6 +76,7 @@ private:
     qint64 m_offset = 0;
 };
 
+// Records outgoing requests and feeds queued replies without internet access.
 class FixtureNetwork final : public QNetworkAccessManager
 {
 public:
@@ -97,6 +101,7 @@ protected:
     }
 };
 
+// Hosts the production lookup controls inside a real test dialog.
 class LookupEditor final : public QDialog
 {
 public:
@@ -175,6 +180,7 @@ void driveChooser(QTimer &driver, LookupEditor &editor, ChoiceObservation &obser
 }
 }
 
+// Verifies how live lookup controls react to fixed responses and network errors.
 class BookLookupUiTest : public QObject
 {
     Q_OBJECT
@@ -194,6 +200,7 @@ private slots:
         QVERIFY(network.requests.isEmpty());
     }
 
+    // Choosing fills the editor; dismissing the picker leaves the previous input intact.
     void multipleResultsRequiresSelectionAndSupportsCancel()
     {
         const QByteArray payload =
@@ -243,6 +250,7 @@ private slots:
         QCOMPARE(network.requests.size(), 2);
     }
 
+    // A missing or unreadable result must not clear user-entered values.
     void emptyAndMalformedResponsesKeepTypedText()
     {
         QTest::qWait(1100);
@@ -273,6 +281,7 @@ private slots:
         QVERIFY(editor.title->text().isEmpty());
     }
 
+    // Exercise distinct HTTP, DNS and TLS errors with deterministic fixtures.
     void networkFailuresGiveUsefulStatusAndKeepInput_data()
     {
         QTest::addColumn<int>("httpStatus");
@@ -312,6 +321,7 @@ private slots:
         QVERIFY(!editor.findChild<QDialog *>(QStringLiteral("bookSearchResultDialog")));
     }
 
+    // Protect the ISBN workflow while testing the new title/author search.
     void isbnLookupStillFillsTitleAndAuthor()
     {
         QTest::qWait(1100);

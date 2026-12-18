@@ -2,6 +2,8 @@
 
 #include <QSortFilterProxyModel>
 
+#include "catalogcolumns.h"
+
 // Combines literal text filtering with the selected genre.
 class CatalogFilter : public QSortFilterProxyModel
 {
@@ -16,16 +18,17 @@ public:
     }
 
 protected:
+    // Require the selected genre, then match the literal search across text columns only.
     bool filterAcceptsRow(int row, const QModelIndex &parent) const override
     {
         const auto *model = sourceModel();
         if (!model)
             return false;
-        const auto genre = model->index(row, GENRE_COLUMN, parent).data().toString();
+        const auto genre = model->index(row, CatalogColumns::GENRE, parent).data().toString();
         if (!m_genre.isEmpty() && genre != m_genre)
             return false;
         const auto query = filterRegularExpression();
-        for (int column = 0; column <= GENRE_COLUMN; ++column) {
+        for (int column = CatalogColumns::TITLE; column <= CatalogColumns::GENRE; ++column) {
             if (query.match(model->index(row, column, parent).data().toString()).hasMatch())
                 return true;
         }
@@ -33,6 +36,5 @@ protected:
     }
 
 private:
-    static constexpr int GENRE_COLUMN = 2;
     QString m_genre;
 };

@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 #include "catalogjson.h"
+#include "catalogcolumns.h"
 
 #include <QAction>
 #include <QApplication>
@@ -26,6 +27,7 @@
 #include <QTimer>
 
 namespace {
+// Drive the real modal editor through its controls; optionally capture a warning.
 bool fillBookDialog(MainWindow &window, const Book &book, QAction *add,
                     QTableView *table = nullptr, const QModelIndex &editIndex = {},
                     QString *warning = nullptr)
@@ -75,6 +77,7 @@ class BookCatalogTest : public QObject
     Q_OBJECT
 
 private slots:
+    // Redirect settings and require the SQLite driver before UI tests start.
     void initTestCase()
     {
         QVERIFY(m_settings.isValid());
@@ -86,6 +89,7 @@ private slots:
         QVERIFY(QSqlDatabase::isDriverAvailable(QStringLiteral("QSQLITE")));
     }
 
+    // Exercise boundaries and input that looks blank or spans multiple lines.
     void validation_data()
     {
         QTest::addColumn<QString>("title");
@@ -117,6 +121,7 @@ private slots:
         QCOMPARE(BookValidation::isValid({title, author, genre, rating}), valid);
     }
 
+    // Check the physical entry behind a filtered row and reopen the same database.
     void crudSearchGenreAndPersistence()
     {
         QTemporaryDir dbDir;
@@ -145,7 +150,7 @@ private slots:
             QCOMPARE(model->rowCount(), 1);
             search->setText(QStringLiteral("[А]")); // Literal search, not a regular expression.
             QCOMPARE(model->rowCount(), 1);
-            QCOMPARE(model->index(0, 0).data().toString(), original.title);
+            QCOMPARE(model->index(0, CatalogColumns::TITLE).data().toString(), original.title);
             const int customGenre = genres->findData(original.genre);
             QVERIFY(customGenre > 0);
             genres->setCurrentIndex(customGenre);
@@ -153,7 +158,7 @@ private slots:
             QCOMPARE(model->rowCount(), 1);
 
             // The first visible row is not the first row in SQLite.
-            QVERIFY(fillBookDialog(window, edited, nullptr, table, model->index(0, 0)));
+            QVERIFY(fillBookDialog(window, edited, nullptr, table, model->index(0, CatalogColumns::TITLE)));
             QCOMPARE(genres->findData(original.genre), -1);
             QCOMPARE(genres->currentIndex(), 0);
             QCOMPARE(model->rowCount(), baseline + 1);
@@ -161,7 +166,7 @@ private slots:
             QCOMPARE(model->rowCount(), 0);
             search->setText(edited.title);
             QCOMPARE(model->rowCount(), 1);
-            QCOMPARE(model->index(0, 3).data().toInt(), edited.rating);
+            QCOMPARE(model->index(0, CatalogColumns::RATING).data().toInt(), edited.rating);
         }
 
         {
@@ -173,10 +178,10 @@ private slots:
             search->setText(edited.title);
             auto *model = table->model();
             QCOMPARE(model->rowCount(), 1);
-            QCOMPARE(model->index(0, 1).data().toString(), edited.author);
-            QCOMPARE(model->index(0, 2).data().toString(), edited.genre);
-            QCOMPARE(model->index(0, 3).data().toInt(), edited.rating);
-            table->setCurrentIndex(model->index(0, 0));
+            QCOMPARE(model->index(0, CatalogColumns::AUTHOR).data().toString(), edited.author);
+            QCOMPARE(model->index(0, CatalogColumns::GENRE).data().toString(), edited.genre);
+            QCOMPARE(model->index(0, CatalogColumns::RATING).data().toInt(), edited.rating);
+            table->setCurrentIndex(model->index(0, CatalogColumns::TITLE));
 
             QTimer::singleShot(0, &window, [] {
                 if (auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
@@ -234,21 +239,22 @@ private slots:
         auto *model = table->model();
         QCOMPARE(model->rowCount(), 2);
 
-        table->sortByColumn(0, Qt::AscendingOrder);
-        QCOMPARE(model->index(0, 0).data().toString(), alpha.title);
-        table->sortByColumn(0, Qt::DescendingOrder);
-        QCOMPARE(model->index(0, 0).data().toString(), zulu.title);
-        table->sortByColumn(3, Qt::AscendingOrder);
-        QCOMPARE(model->index(0, 3).data().toInt(), 1);
-        const auto zuluIndex = model->index(0, 0);
+        table->sortByColumn(CatalogColumns::TITLE, Qt::AscendingOrder);
+        QCOMPARE(model->index(0, CatalogColumns::TITLE).data().toString(), alpha.title);
+        table->sortByColumn(CatalogColumns::TITLE, Qt::DescendingOrder);
+        QCOMPARE(model->index(0, CatalogColumns::TITLE).data().toString(), zulu.title);
+        table->sortByColumn(CatalogColumns::RATING, Qt::AscendingOrder);
+        QCOMPARE(model->index(0, CatalogColumns::RATING).data().toInt(), 1);
+        const auto zuluIndex = model->index(0, CatalogColumns::TITLE);
         const Book edited{zulu.title, zulu.author, zulu.genre, 3};
         QVERIFY(fillBookDialog(window, edited, nullptr, table, zuluIndex));
         QCOMPARE(model->rowCount(), 2);
-        QCOMPARE(model->index(0, 0).data().toString(), zulu.title);
-        QCOMPARE(model->index(0, 3).data().toInt(), 3);
-        QCOMPARE(model->index(1, 3).data().toInt(), 5);
+        QCOMPARE(model->index(0, CatalogColumns::TITLE).data().toString(), zulu.title);
+        QCOMPARE(model->index(0, CatalogColumns::RATING).data().toInt(), 3);
+        QCOMPARE(model->index(1, CatalogColumns::RATING).data().toInt(), 5);
     }
 
+    // Simulate a row deleted outside the editor; do not silently overwrite another book.
     void staleEditReportsFailure()
     {
         QTemporaryDir dbDir;
@@ -260,13 +266,13 @@ private slots:
         auto *model = table->model();
         const int baseline = model->rowCount();
         QVERIFY(baseline > 1);
-        const auto staleIndex = model->index(baseline - 1, 0);
+        const auto staleIndex = model->index(baseline - 1, CatalogColumns::TITLE);
         {
             auto db = QSqlDatabase::database(QStringLiteral("book-catalog"), false);
             QCOMPARE(db.databaseName(), path);
             QSqlQuery query(db);
             QVERIFY(query.prepare(QStringLiteral("DELETE FROM books WHERE id = ?")));
-            query.addBindValue(model->index(baseline - 1, 4).data());
+            query.addBindValue(model->index(baseline - 1, CatalogColumns::ID).data());
             QVERIFY2(query.exec(), qPrintable(query.lastError().text()));
             QCOMPARE(query.numRowsAffected(), 1);
         }
@@ -386,11 +392,11 @@ private slots:
         QTRY_COMPARE(table->model()->rowCount(), baseline + 2);
         search->setText(QStringLiteral("CSV check"));
         QCOMPARE(table->model()->rowCount(), 1);
-        QCOMPARE(table->model()->index(0, 0).data().toString(),
+        QCOMPARE(table->model()->index(0, CatalogColumns::TITLE).data().toString(),
                  QStringLiteral("CSV check, \"quoted\""));
         search->setText(QStringLiteral("TSV check"));
         QCOMPARE(table->model()->rowCount(), 1);
-        QCOMPARE(table->model()->index(0, 3).data().toInt(), 2);
+        QCOMPARE(table->model()->index(0, CatalogColumns::RATING).data().toInt(), 2);
     }
 
     void jsonRoundTripRejectsWholeInvalidBatch()
@@ -420,6 +426,7 @@ private slots:
         QVERIFY(decoded.books.isEmpty());
     }
 
+    // Verify export ignores the view filter and saves the full catalog.
     void exportsFullCatalogToJson()
     {
         QTemporaryDir dir;
@@ -430,7 +437,7 @@ private slots:
         QVERIFY(table && search);
         const int total = table->model()->rowCount();
         QVERIFY(total > 0);
-        const auto firstTitle = table->model()->index(0, 0).data().toString();
+        const auto firstTitle = table->model()->index(0, CatalogColumns::TITLE).data().toString();
         search->setText(QStringLiteral("no match for this test"));
         QCOMPARE(table->model()->rowCount(), 0);
 
@@ -457,6 +464,7 @@ private:
     QTemporaryDir m_settings;
 };
 
+// Use Qt rather than native file dialogs so the tests can select fixtures.
 int main(int argc, char **argv)
 {
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);

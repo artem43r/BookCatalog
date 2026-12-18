@@ -7,7 +7,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(catalog_sources
-    src/models/catalogfilter.h src/models/bookvalidation.h src/widgets/genrechart.h
+    src/models/catalogfilter.h src/models/catalogcolumns.h src/models/bookvalidation.h src/widgets/genrechart.h
     src/core/catalogjson.cpp src/core/catalogjson.h
     src/storage/catalogstorage.cpp src/storage/catalogstorage.h
     src/windows/mainwindow.cpp src/windows/mainwindow.h

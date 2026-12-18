@@ -6,11 +6,13 @@
 #include <QTest>
 #include <QUrlQuery>
 
+// Exercises the network-independent ISBN and search response logic.
 class BookLookupTest : public QObject
 {
     Q_OBJECT
 
 private slots:
+    // Cover formatting, checksums and unsupported book identifiers.
     void normalizeIsbn_data()
     {
         QTest::addColumn<QString>("input");
@@ -51,6 +53,7 @@ private slots:
         QCOMPARE(normalizeBookIsbn(input), expected);
     }
 
+    // Cover exact ISBN matches, missing works and malformed upstream fields.
     void parseResponse_data()
     {
         QTest::addColumn<QByteArray>("json");
@@ -115,6 +118,7 @@ private slots:
         QCOMPARE(result.title, title);
         QCOMPARE(result.author, author);
     }
+    // Verify title and author are encoded separately in the HTTPS query.
     void makeTextSearchUrl()
     {
         QVERIFY(makeBookSearchUrl(QString(), QStringLiteral(" \t ")).isEmpty());
@@ -146,6 +150,7 @@ private slots:
         QVERIFY(!bothQuery.hasQueryItem(QStringLiteral("Qt 100%")));
     }
 
+    // Keep provider ordering while normalizing fields and removing repeat works.
     void parseRankedTextSearchResults()
     {
         const QJsonArray rows{
@@ -166,6 +171,7 @@ private slots:
         QVERIFY(result.matches.at(2).author.isEmpty());
     }
 
+    // Apply the cap to distinct works, not to the raw provider rows.
     void capTextSearchAtEightUniqueResults()
     {
         QJsonArray rows;
@@ -181,6 +187,7 @@ private slots:
         QCOMPARE(result.matches.constLast().title, QStringLiteral("Book 8"));
     }
 
+    // Pin the distinction between an empty result and an invalid response.
     void badTextSearchResponses_data()
     {
         QTest::addColumn<QByteArray>("json");
