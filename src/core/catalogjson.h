@@ -9,6 +9,7 @@ namespace CatalogJson {
 
 enum class Status { Ok, InvalidDocument, InvalidBook };
 
+// Contains validated records only; failures never expose a partial batch.
 struct DecodeResult
 {
     Status status = Status::Ok;

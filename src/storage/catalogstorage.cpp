@@ -7,12 +7,14 @@
 namespace CatalogStorage {
 namespace {
 
+constexpr int ONE_RECORD = 1;
+
 Result queryError(const QSqlError &error)
 {
     return {Status::DatabaseError, error.text()};
 }
 
-// Last-error text is captured before rollback can overwrite the connection error.
+// Roll back uncommitted changes when leaving scope; capture lastError first.
 class Transaction final
 {
 public:
@@ -50,8 +52,8 @@ Result ensureSchema(QSqlDatabase db)
     QSqlQuery query(db);
     if (!query.exec(QStringLiteral(
             "CREATE TABLE IF NOT EXISTS books (title TEXT NOT NULL, author TEXT NOT NULL, "
-            "genre TEXT NOT NULL, rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5), "
-            "id INTEGER PRIMARY KEY)")))
+             "genre TEXT NOT NULL, rating INTEGER NOT NULL CHECK (rating BETWEEN %1 AND %2), "
+            "id INTEGER PRIMARY KEY)").arg(BookValidation::MIN_RATING).arg(BookValidation::MAX_RATING)))
         return queryError(query.lastError());
     return {};
 }
@@ -60,7 +62,7 @@ Result writeBooks(QSqlDatabase db, const QList<Book> &books, std::optional<qint6
 {
     if (books.isEmpty() && !bookId)
         return {};
-    if (bookId && books.size() != 1)
+    if (bookId && books.size() != ONE_RECORD)
         return {Status::InvalidBook, {}};
     for (const Book &book : books) {
         if (!BookValidation::isValid(book))
@@ -89,7 +91,7 @@ Result writeBooks(QSqlDatabase db, const QList<Book> &books, std::optional<qint6
             query.bindValue(4, *bookId);
         if (!query.exec())
             return queryError(query.lastError());
-        if (bookId && query.numRowsAffected() != 1)
+        if (bookId && query.numRowsAffected() != ONE_RECORD)
             return {Status::MissingBook, {}};
     }
 
@@ -109,7 +111,7 @@ Result deleteBook(QSqlDatabase db, qint64 id)
     query.addBindValue(id);
     if (!query.exec())
         return queryError(query.lastError());
-    if (query.numRowsAffected() != 1)
+    if (query.numRowsAffected() != ONE_RECORD)
         return {Status::MissingBook, {}};
     return {};
 }

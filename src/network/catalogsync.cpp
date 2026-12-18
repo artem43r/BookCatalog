@@ -1,5 +1,5 @@
 #include "catalogsync.h"
-#include "mainwindow.h"
+#include "bookvalidation.h"
 #include <QDialog>
 #include <QFormLayout>
 #include <QHostAddress>
@@ -17,9 +17,22 @@
 
 namespace {
 constexpr int MAX_DATAGRAM_BYTES = 1200;
-QByteArray key(const Book &b)
+constexpr int MIN_PORT = 1024;
+constexpr int MAX_PORT = 65535;
+constexpr int DEFAULT_LISTEN_PORT = 45454;
+constexpr int DEFAULT_PEER_PORT = 45456;
+constexpr qsizetype BOOK_FIELD_COUNT = 4;
+constexpr auto SNAPSHOT_TYPE = "book-catalog";
+
+// Keep the wire format and the key used to deduplicate received books in sync.
+QJsonArray bookFields(const Book &book)
 {
-    return QJsonDocument(QJsonArray{b.title,b.author,b.genre,b.rating}).toJson(QJsonDocument::Compact);
+    return {book.title, book.author, book.genre, book.rating};
+}
+
+QByteArray bookKey(const Book &book)
+{
+    return QJsonDocument(bookFields(book)).toJson(QJsonDocument::Compact);
 }
 }
 
@@ -30,8 +43,10 @@ void syncCatalog(QWidget *parent, const QList<Book> &books,
     d.setWindowTitle(QObject::tr("Синхронизация по UDP"));
     QFormLayout form(&d);
     QSpinBox local, remote;
-    local.setRange(1024, 65535); local.setValue(45454);
-    remote.setRange(1024, 65535); remote.setValue(45456);
+    local.setRange(MIN_PORT, MAX_PORT);
+    local.setValue(DEFAULT_LISTEN_PORT);
+    remote.setRange(MIN_PORT, MAX_PORT);
+    remote.setValue(DEFAULT_PEER_PORT);
     QLineEdit host(QStringLiteral("127.0.0.1"));
     QLabel status(QObject::tr("Сначала запустите приём на двух экземплярах. Не используйте открытый Интернет."));
     status.setWordWrap(true);
@@ -44,7 +59,7 @@ void syncCatalog(QWidget *parent, const QList<Book> &books,
     QUdpSocket socket;
     QHash<QString,int> last;
     QSet<QByteArray> existing;
-    for (const auto &b : books) existing.insert(key(b));
+    for (const auto &b : books) existing.insert(bookKey(b));
     const auto sender = QUuid::createUuid().toString(QUuid::WithoutBraces);
     int revision = 0;
     QObject::connect(&listen, &QPushButton::clicked, &d, [&] {
@@ -63,11 +78,11 @@ void syncCatalog(QWidget *parent, const QList<Book> &books,
             return;
         }
         QJsonArray rows;
-        for (const auto &b : books) rows.append(QJsonArray{b.title,b.author,b.genre,b.rating});
-        const auto bytes = QJsonDocument(QJsonObject{{"type","book-catalog"},{"sender",sender},
+        for (const auto &b : books) rows.append(bookFields(b));
+        const auto bytes = QJsonDocument(QJsonObject{{"type",SNAPSHOT_TYPE},{"sender",sender},
             {"revision",++revision},{"books",rows}}).toJson(QJsonDocument::Compact);
         if (bytes.size() > MAX_DATAGRAM_BYTES) {
-            status.setText(QObject::tr("Снимок больше 1200 байт. Для большого каталога используйте экспорт."));
+            status.setText(QObject::tr("Снимок больше %1 байт. Для большого каталога используйте экспорт.").arg(MAX_DATAGRAM_BYTES));
             return;
         }
         status.setText(socket.writeDatagram(bytes,address,quint16(remote.value())) == bytes.size()
@@ -81,7 +96,7 @@ void syncCatalog(QWidget *parent, const QList<Book> &books,
             const auto o = QJsonDocument::fromJson(bytes).object();
             const auto id = o.value("sender").toString();
             const int v = o.value("revision").toInt();
-            if (o.value("type") != QJsonValue("book-catalog") || QUuid(id).isNull()
+            if (o.value("type") != QJsonValue(SNAPSHOT_TYPE) || QUuid(id).isNull()
                 || id == sender || v <= last.value(id) || !o.value("books").isArray()) continue;
             const auto rows = o.value("books").toArray();
             QList<Book> ready;
@@ -89,10 +104,17 @@ void syncCatalog(QWidget *parent, const QList<Book> &books,
             bool valid = true;
             for (const auto &item : rows) {
                 const auto a = item.toArray();
-                if (a.size() != 4) { valid = false; break; }
-                Book b{a[0].toString().trimmed(),a[1].toString().trimmed(),a[2].toString().trimmed(),a[3].toInt()};
-                if (b.title.isEmpty() || b.author.isEmpty() || b.genre.isEmpty() || b.rating < 1 || b.rating > 5) { valid = false; break; }
-                const auto k = key(b);
+                if (a.size() != BOOK_FIELD_COUNT) {
+                    valid = false;
+                    break;
+                }
+                const Book b{a[0].toString().trimmed(), a[1].toString().trimmed(),
+                             a[2].toString().trimmed(), a[3].toInt()};
+                if (!BookValidation::isValid(b)) {
+                    valid = false;
+                    break;
+                }
+                const auto k = bookKey(b);
                 if (!existing.contains(k) && !pending.contains(k)) { ready.append(b); pending.insert(k); }
             }
             if (!valid) { status.setText(QObject::tr("Повреждённый снимок отклонён.")); continue; }

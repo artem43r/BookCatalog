@@ -12,12 +12,14 @@ namespace CatalogStorage {
 // Database operations return data, not dialogs, so the caller chooses how to show errors.
 enum class Status { Ok, InvalidBook, MissingBook, DatabaseError };
 
+// The error text is supplied by Qt SQL on failure, not preformatted for a dialog.
 struct Result
 {
     Status status = Status::Ok;
     QString error;
 };
 
+// Ensure the existing connection has a usable books table without replacing it.
 Result ensureSchema(QSqlDatabase db);
 
 // Insert the entire batch atomically, or update precisely one existing book by its stable ID.

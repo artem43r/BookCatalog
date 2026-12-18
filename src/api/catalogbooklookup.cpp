@@ -8,6 +8,14 @@
 #include <algorithm>
 
 namespace {
+constexpr int ISBN_10_LENGTH = 10;
+constexpr int ISBN_13_LENGTH = 13;
+constexpr int ISBN_10_MODULUS = 11;
+constexpr int ISBN_13_MODULUS = 10;
+constexpr int ISBN_13_ODD_WEIGHT = 1;
+constexpr int ISBN_13_EVEN_WEIGHT = 3;
+constexpr int MAX_SEARCH_RESULTS = 8;
+
 QString usableText(const QJsonValue &value)
 {
     const QString text = value.toString().simplified();
@@ -24,6 +32,12 @@ QString usableAuthors(const QJsonArray &values)
     }
     return authors.join(QStringLiteral(", "));
 }
+
+BookSearchHit bookHit(const QJsonObject &object)
+{
+    return {usableText(object.value(QStringLiteral("title"))),
+            usableAuthors(object.value(QStringLiteral("author_name")).toArray())};
+}
 }
 
 QString normalizeBookIsbn(const QString &input)
@@ -33,12 +47,12 @@ QString normalizeBookIsbn(const QString &input)
         if (ch.isSpace() || ch == QLatin1Char('-'))
             continue;
         isbn += ch == QLatin1Char('x') ? QLatin1Char('X') : ch;
-        if (isbn.size() > 13)
+        if (isbn.size() > ISBN_13_LENGTH)
             return {};
     }
 
-    const bool isbn10 = isbn.size() == 10;
-    if (!isbn10 && (isbn.size() != 13
+    const bool isbn10 = isbn.size() == ISBN_10_LENGTH;
+    if (!isbn10 && (isbn.size() != ISBN_13_LENGTH
         || (!isbn.startsWith(QStringLiteral("978")) && !isbn.startsWith(QStringLiteral("979")))))
         return {};
 
@@ -46,15 +60,18 @@ QString normalizeBookIsbn(const QString &input)
     for (qsizetype i = 0; i < isbn.size(); ++i) {
         const auto ch = isbn.at(i).unicode();
         int digit;
-        if (isbn10 && i == 9 && ch == 'X')
-            digit = 10;
+        if (isbn10 && i == ISBN_10_LENGTH - 1 && ch == 'X')
+            digit = ISBN_10_MODULUS - 1;
         else if (ch >= '0' && ch <= '9')
             digit = ch - '0';
         else
             return {};
-        sum += digit * (isbn10 ? 10 - int(i) : (i % 2 == 0 ? 1 : 3));
+        // ISBN-10 uses descending weights; ISBN-13 alternates 1 and 3.
+        const int weight = isbn10 ? ISBN_10_LENGTH - int(i)
+                                  : (i % 2 == 0 ? ISBN_13_ODD_WEIGHT : ISBN_13_EVEN_WEIGHT);
+        sum += digit * weight;
     }
-    return sum % (isbn10 ? 11 : 10) == 0 ? isbn : QString();
+    return sum % (isbn10 ? ISBN_10_MODULUS : ISBN_13_MODULUS) == 0 ? isbn : QString();
 }
 
 BookLookupResult parseBookLookupResponse(const QByteArray &json, const QString &isbn)
@@ -79,10 +96,9 @@ BookLookupResult parseBookLookupResponse(const QByteArray &json, const QString &
             continue;
         matched = true;
 
-        const QString title = usableText(object.value(QStringLiteral("title")));
-        const QString author = usableAuthors(object.value(QStringLiteral("author_name")).toArray());
-        if (!title.isEmpty() || !author.isEmpty())
-            return {BookLookupStatus::Found, title, author};
+        const auto hit = bookHit(object);
+        if (!hit.title.isEmpty() || !hit.author.isEmpty())
+            return {BookLookupStatus::Found, hit.title, hit.author};
     }
     return {matched ? BookLookupStatus::InvalidResponse : BookLookupStatus::NotFound, {}, {}};
 }
@@ -101,7 +117,7 @@ QUrl makeBookSearchUrl(const QString &title, const QString &author)
     if (!writer.isEmpty())
         query.addQueryItem(QStringLiteral("author"), QString::fromLatin1(QUrl::toPercentEncoding(writer)));
     query.addQueryItem(QStringLiteral("fields"), QStringLiteral("title,author_name"));
-    query.addQueryItem(QStringLiteral("limit"), QStringLiteral("8"));
+    query.addQueryItem(QStringLiteral("limit"), QString::number(MAX_SEARCH_RESULTS));
     url.setQuery(query);
     return url;
 }
@@ -116,17 +132,15 @@ BookSearchResult parseBookSearchResponse(const QByteArray &json)
 
     QList<BookSearchHit> matches;
     for (const auto doc : docs.toArray()) {
-        const auto object = doc.toObject();
-        const auto title = usableText(object.value(QStringLiteral("title")));
-        if (title.isEmpty())
+        const auto candidate = bookHit(doc.toObject());
+        if (candidate.title.isEmpty())
             continue;
-        const auto author = usableAuthors(object.value(QStringLiteral("author_name")).toArray());
         const auto duplicate = std::any_of(matches.cbegin(), matches.cend(), [&](const BookSearchHit &hit) {
-            return hit.title == title && hit.author == author;
+            return hit.title == candidate.title && hit.author == candidate.author;
         });
         if (!duplicate)
-            matches.append({title, author});
-        if (matches.size() == 8)
+            matches.append(candidate);
+        if (matches.size() == MAX_SEARCH_RESULTS)
             break;
     }
     return {matches.isEmpty() ? BookSearchStatus::InvalidResponse : BookSearchStatus::Found, matches};
