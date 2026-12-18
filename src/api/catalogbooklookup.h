@@ -38,5 +38,7 @@ struct BookSearchResult
 
 // Return an empty URL for an empty query; encode title and author independently.
 QUrl makeBookSearchUrl(const QString &title, const QString &author);
+// Search a normalized ISBN and request the edition identifiers for exact matching.
+QUrl makeIsbnSearchUrl(const QString &isbn);
 // Discard unusable results and duplicates without reordering valid matches.
 BookSearchResult parseBookSearchResponse(const QByteArray &json);

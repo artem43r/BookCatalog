@@ -19,6 +19,17 @@ constexpr int ISBN_13_WEIGHT_PERIOD = 2;
 constexpr auto BOOKLAND_PREFIX_FIRST = "978";
 constexpr auto BOOKLAND_PREFIX_SECOND = "979";
 constexpr int MAX_SEARCH_RESULTS = 8;
+constexpr int ISBN_RESULT_LIMIT = 3;
+
+// Use the same endpoint and common query options for both lookup modes.
+QUrl searchUrl(QUrlQuery query, const QString &fields, int limit)
+{
+    QUrl url(QStringLiteral("https://openlibrary.org/search.json"));
+    query.addQueryItem(QStringLiteral("fields"), fields);
+    query.addQueryItem(QStringLiteral("limit"), QString::number(limit));
+    url.setQuery(query);
+    return url;
+}
 
 // Both lookup modes consume the same Open Library response envelope.
 std::optional<QJsonArray> searchDocuments(const QByteArray &json)
@@ -130,16 +141,20 @@ QUrl makeBookSearchUrl(const QString &title, const QString &author)
     if (name.isEmpty() && writer.isEmpty())
         return {};
 
-    QUrl url(QStringLiteral("https://openlibrary.org/search.json"));
     QUrlQuery query;
     if (!name.isEmpty())
         query.addQueryItem(QStringLiteral("title"), QString::fromLatin1(QUrl::toPercentEncoding(name)));
     if (!writer.isEmpty())
         query.addQueryItem(QStringLiteral("author"), QString::fromLatin1(QUrl::toPercentEncoding(writer)));
-    query.addQueryItem(QStringLiteral("fields"), QStringLiteral("title,author_name"));
-    query.addQueryItem(QStringLiteral("limit"), QString::number(MAX_SEARCH_RESULTS));
-    url.setQuery(query);
-    return url;
+    return searchUrl(query, QStringLiteral("title,author_name"), MAX_SEARCH_RESULTS);
+}
+
+// Request edition identifiers so the response parser can require an exact ISBN.
+QUrl makeIsbnSearchUrl(const QString &isbn)
+{
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("q"), QStringLiteral("isbn:") + isbn);
+    return searchUrl(query, QStringLiteral("title,author_name,isbn"), ISBN_RESULT_LIMIT);
 }
 
 // Keep API relevance order and skip duplicates without consuming the display limit.
