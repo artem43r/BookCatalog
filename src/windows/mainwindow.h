@@ -6,6 +6,7 @@
 #include <optional>
 #include "bookvalidation.h"
 
+class QByteArray;
 class QLineEdit;
 class QComboBox;
 class QSpinBox;
@@ -13,6 +14,7 @@ class QAction;
 class QAbstractItemModel;
 class CatalogFilter;
 class QTableView;
+namespace CatalogStorage { struct Result; }
 
 // Owns the catalog window, dialogs and user-facing actions.
 class MainWindow : public QMainWindow
@@ -52,6 +54,11 @@ private:
     bool storeBook(const Book &book, std::optional<qint64> bookId);
     bool writeBooks(const QList<Book> &books, std::optional<qint64> bookId = std::nullopt);
     void reloadBooks();
+    bool checkStorageResult(const CatalogStorage::Result &result, const QString &title,
+                            const char *logContext);
+    void finishFileImport(const QList<Book> &books);
+    void finishFileExport(const QString &path, const QByteArray &contents, const QString &message);
+    QList<Book> catalogSnapshot() const;
     void applyTheme(bool dark);
     bool m_dark = false;
     bool appendBooks(const QList<Book> &books);

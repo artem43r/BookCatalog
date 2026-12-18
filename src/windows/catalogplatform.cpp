@@ -25,6 +25,7 @@ constexpr int TRAY_UNAVAILABLE_DISPLAY_MS = 5000;
 constexpr int NOTICE_DISPLAY_MS = 4000;
 #ifdef Q_OS_LINUX
 constexpr int DBUS_TIMEOUT_MS = 2500;
+constexpr uint DBUS_NEW_NOTIFICATION_ID = 0;
 #endif
 
 // Fall back to the same status message if either notification service is unavailable.
@@ -86,8 +87,9 @@ void setupCatalogPlatform(QMainWindow *window, QMenu *menu)
         if(bus.isConnected()) {
             auto msg=QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.Notifications"),
                 QStringLiteral("/org/freedesktop/Notifications"),QStringLiteral("org.freedesktop.Notifications"),QStringLiteral("Notify"));
-            msg.setArguments({QStringLiteral("BookCatalog"),QVariant::fromValue(uint(0)),QString(),title,message,QStringList(),QVariantMap(),NOTICE_DISPLAY_MS});
+            msg.setArguments({QStringLiteral("BookCatalog"),QVariant::fromValue(DBUS_NEW_NOTIFICATION_ID),QString(),title,message,QStringList(),QVariantMap(),NOTICE_DISPLAY_MS});
             auto *watcher=new QDBusPendingCallWatcher(bus.asyncCall(msg, DBUS_TIMEOUT_MS),window);
+            // The desktop bus may answer asynchronously after the window is shown.
             QObject::connect(watcher,&QDBusPendingCallWatcher::finished,window,[window,message](QDBusPendingCallWatcher *w) {
                 if (w->isError())
                     showNoticeInStatusBar(window, message);

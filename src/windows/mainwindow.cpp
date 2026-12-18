@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 #include "catalogstorage.h"
+#include "catalogcolumns.h"
 #include "catalogjson.h"
 #include "catalogfilter.h"
 #include "genrechart.h"
@@ -67,9 +68,16 @@ constexpr int FADE_DURATION_MS = 220;
 constexpr int SUCCESS_STATUS_MS = 3000;
 constexpr int IMPORT_STATUS_MS = 4500;
 constexpr int PROGRESS_COMPLETE_PERCENT = 100;
-constexpr int BOOK_FIELD_COUNT = 4;
-constexpr int BOOK_ID_COLUMN = 4;
-constexpr int GENRE_COLUMN = 2;
+constexpr int FIRST_GENRE_FILTER_ITEM = 0;
+constexpr int SQLITE_NATURAL_SORT_SECTION = -1;
+constexpr int EXPANDING_WIDGET_STRETCH = 1;
+constexpr int PROGRESS_START_PERCENT = 0;
+constexpr int IMMEDIATE_PROGRESS_MS = 0;
+constexpr qint64 MIN_PROGRESS_BYTES = 1;
+constexpr qreal HIDDEN_OPACITY = 0.0;
+constexpr qreal FULL_OPACITY = 1.0;
+constexpr auto CSV_HEADER = "title,author,genre,rating";
+constexpr auto CSV_LINE_ENDING = "\r\n";
 
 // Replace the destination only after all bytes have been written successfully.
 bool writeExportFile(const QString &path, const QByteArray &contents, QString &error)
@@ -179,9 +187,7 @@ void MainWindow::createMenus()
     fileMenu->addAction(tr("Импорт CSV…"), this, &MainWindow::importCsv);
     fileMenu->addAction(tr("Экспорт CSV…"), this, &MainWindow::exportCsv);
     fileMenu->addAction(tr("Синхронизация по UDP…"), this, [this] {
-        QList<Book> books;
-        for (int i=0; i<m_books->rowCount(); ++i) books.append(bookAt(i));
-        syncCatalog(this, books, [this](const QList<Book> &incoming) { return appendBooks(incoming); });
+        syncCatalog(this, catalogSnapshot(), [this](const QList<Book> &incoming) { return appendBooks(incoming); });
     });
     fileMenu->addSeparator();
     fileMenu->addAction(m_exitAction);
@@ -248,7 +254,7 @@ void MainWindow::createCentralWidget()
     m_search->setObjectName(QStringLiteral("catalogSearch"));
     m_search->setPlaceholderText(QStringLiteral("Поиск по названию, автору и жанру"));
     auto *filters = new QHBoxLayout;
-    filters->addWidget(m_search, 1);
+    filters->addWidget(m_search, EXPANDING_WIDGET_STRETCH);
     m_filterGenre = new QComboBox(central);
     m_filterGenre->setObjectName(QStringLiteral("catalogGenreFilter"));
     filters->addWidget(m_filterGenre);
@@ -261,11 +267,12 @@ void MainWindow::createCentralWidget()
         m_proxy->setGenre(m_filterGenre->currentData().toString());
     });
 
+    // Keep a selected genre across writes unless the last book in that genre is gone.
     const auto refreshGenres = [this] {
         const auto previous = m_filterGenre->currentData().toString();
         QSet<QString> distinct;
         for (int row = 0; row < m_books->rowCount(); ++row)
-            distinct.insert(m_books->index(row, GENRE_COLUMN).data().toString());
+            distinct.insert(m_books->index(row, CatalogColumns::GENRE).data().toString());
         auto genres = distinct.values();
         genres.sort(Qt::CaseInsensitive);
         const QSignalBlocker guard(m_filterGenre);
@@ -273,7 +280,7 @@ void MainWindow::createCentralWidget()
         m_filterGenre->addItem(tr("Все жанры"), QString());
         for (const auto &genre : genres)
             m_filterGenre->addItem(genre, genre);
-        m_filterGenre->setCurrentIndex(qMax(0, m_filterGenre->findData(previous)));
+        m_filterGenre->setCurrentIndex(qMax(FIRST_GENRE_FILTER_ITEM, m_filterGenre->findData(previous)));
         m_proxy->setGenre(m_filterGenre->currentData().toString());
     };
     connect(m_books, &QAbstractItemModel::modelReset, this, refreshGenres);
@@ -284,19 +291,19 @@ void MainWindow::createCentralWidget()
     m_table = new QTableView(central);
     m_table->setObjectName(QStringLiteral("catalogTable"));
     m_table->setModel(m_proxy);
-    m_table->hideColumn(BOOK_ID_COLUMN);
+    m_table->hideColumn(CatalogColumns::ID);
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_table->setSelectionMode(QAbstractItemView::SingleSelection);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     // Preserve the order loaded from SQLite until the user picks a column.
-    m_table->horizontalHeader()->setSortIndicator(-1, Qt::AscendingOrder);
+    m_table->horizontalHeader()->setSortIndicator(SQLITE_NATURAL_SORT_SECTION, Qt::AscendingOrder);
     m_table->setSortingEnabled(true);
 
     connect(m_table, &QTableView::doubleClicked, this, [this](const QModelIndex &index) {
         editBook(m_proxy->mapToSource(index).row());
     });
-    rootLayout->addWidget(m_table, 1);
+    rootLayout->addWidget(m_table, EXPANDING_WIDGET_STRETCH);
 
     auto *buttons = new QHBoxLayout;
     auto *add = new QPushButton(QStringLiteral("Добавить"), central);
@@ -345,10 +352,10 @@ void MainWindow::createModel(const QString &databasePath)
         return;
     }
     model->setTable(QStringLiteral("books"));
-    model->setHeaderData(0, Qt::Horizontal, tr("Название"));
-    model->setHeaderData(1, Qt::Horizontal, tr("Автор"));
-    model->setHeaderData(2, Qt::Horizontal, tr("Жанр"));
-    model->setHeaderData(3, Qt::Horizontal, tr("Рейтинг"));
+    model->setHeaderData(CatalogColumns::TITLE, Qt::Horizontal, tr("Название"));
+    model->setHeaderData(CatalogColumns::AUTHOR, Qt::Horizontal, tr("Автор"));
+    model->setHeaderData(CatalogColumns::GENRE, Qt::Horizontal, tr("Жанр"));
+    model->setHeaderData(CatalogColumns::RATING, Qt::Horizontal, tr("Рейтинг"));
     reloadBooks();
     qInfo("База каталога открыта");
     if (firstUse)
@@ -376,38 +383,58 @@ void MainWindow::reloadBooks()
 // Copy user-visible fields from the source model; database identity is separate.
 Book MainWindow::bookAt(int row) const
 {
-    return {m_books->index(row, 0).data().toString(), m_books->index(row, 1).data().toString(),
-            m_books->index(row, 2).data().toString(), m_books->index(row, 3).data().toInt()};
+    return {m_books->index(row, CatalogColumns::TITLE).data().toString(), m_books->index(row, CatalogColumns::AUTHOR).data().toString(),
+            m_books->index(row, CatalogColumns::GENRE).data().toString(), m_books->index(row, CatalogColumns::RATING).data().toInt()};
 }
 
+// Take a stable copy of all stored books independently of table filtering or sorting.
+QList<Book> MainWindow::catalogSnapshot() const
+{
+    QList<Book> books;
+    books.reserve(m_books->rowCount());
+    for (int row = 0; row < m_books->rowCount(); ++row)
+        books.append(bookAt(row));
+    return books;
+}
+
+// Pass the captured identity through for edits; a new record has no identity yet.
 bool MainWindow::storeBook(const Book &book, std::optional<qint64> bookId)
 {
     return writeBooks({book}, bookId);
 }
 
+// Persist an entire imported batch using one storage transaction.
 bool MainWindow::appendBooks(const QList<Book> &books)
 {
     return writeBooks(books);
 }
 
-// Keep storage errors visible in the UI and refresh after a stale edit.
+// Reconcile the table with SQLite when another action already removed the chosen book.
+bool MainWindow::checkStorageResult(const CatalogStorage::Result &result,
+                                    const QString &title, const char *logContext)
+{
+    using Status = CatalogStorage::Status;
+    if (result.status == Status::Ok)
+        return true;
+    qWarning() << logContext << result.error;
+    if (result.status == Status::MissingBook)
+        reloadBooks();
+    const QString detail = result.status == Status::MissingBook
+        ? tr("Этой книги больше нет в каталоге.")
+        : result.error;
+    QMessageBox::warning(this, title, detail);
+    return false;
+}
+
+// Keep storage errors visible in the UI and reload after a successful write.
 bool MainWindow::writeBooks(const QList<Book> &books, std::optional<qint64> bookId)
 {
     if (books.isEmpty())
         return true;
     const auto result = CatalogStorage::writeBooks(
         static_cast<QSqlTableModel *>(m_books)->database(), books, bookId);
-    using Status = CatalogStorage::Status;
-    if (result.status != Status::Ok) {
-        qWarning() << "SQLite write failed:" << result.error;
-        if (result.status == Status::MissingBook)
-            reloadBooks();
-        const QString detail = result.status == Status::MissingBook
-            ? tr("Этой книги больше нет в каталоге.")
-            : result.error;
-        QMessageBox::warning(this, tr("Ошибка сохранения"), detail);
+    if (!checkStorageResult(result, tr("Ошибка сохранения"), "SQLite write failed:"))
         return false;
-    }
     reloadBooks();
     qInfo() << "Books stored:" << books.size();
     return true;
@@ -419,7 +446,7 @@ void MainWindow::editBook(int sourceRow, bool focusIsbn)
     std::optional<qint64> bookId;
     if (sourceRow >= 0) {
         bool ok = false;
-        const qint64 id = m_books->index(sourceRow, BOOK_ID_COLUMN).data().toLongLong(&ok);
+        const qint64 id = m_books->index(sourceRow, CatalogColumns::ID).data().toLongLong(&ok);
         if (!ok)
             return;
         bookId = id;
@@ -468,11 +495,11 @@ void MainWindow::editBook(int sourceRow, bool focusIsbn)
         }
         dialog.accept();
     });
-    dialog.setWindowOpacity(0.0);
+    dialog.setWindowOpacity(HIDDEN_OPACITY);
     QPropertyAnimation fade(&dialog, "windowOpacity");
     fade.setDuration(FADE_DURATION_MS);
-    fade.setStartValue(0.0);
-    fade.setEndValue(1.0);
+    fade.setStartValue(HIDDEN_OPACITY);
+    fade.setEndValue(FULL_OPACITY);
     fade.start();
     if (dialog.exec() == QDialog::Accepted) {
         if (storeBook(bookFromForm(), bookId))
@@ -486,33 +513,26 @@ void MainWindow::deleteSelected()
     const auto index = m_proxy->mapToSource(m_table->currentIndex());
     if (!index.isValid())
         return;
-    const QVariant id = m_books->index(index.row(), BOOK_ID_COLUMN).data();
+    const QVariant id = m_books->index(index.row(), CatalogColumns::ID).data();
     if (QMessageBox::question(this, tr("Удаление"), tr("Удалить выбранную книгу?")) != QMessageBox::Yes)
         return;
 
     const auto result = CatalogStorage::deleteBook(
         static_cast<QSqlTableModel *>(m_books)->database(), id.toLongLong());
-    using Status = CatalogStorage::Status;
-    if (result.status != Status::Ok) {
-        qWarning() << "SQLite delete failed:" << result.error;
-        if (result.status == Status::MissingBook)
-            reloadBooks();
-        const QString detail = result.status == Status::MissingBook
-            ? tr("Этой книги больше нет в каталоге.")
-            : result.error;
-        QMessageBox::warning(this, tr("Ошибка удаления"), detail);
+    if (!checkStorageResult(result, tr("Ошибка удаления"), "SQLite delete failed:"))
         return;
-    }
     reloadBooks();
     qInfo() << "Книга удалена, ID:" << id;
     showTemporaryStatus(tr("Книга удалена"), SUCCESS_STATUS_MS);
 }
 
+// Reset the search without changing the selected genre or stored records.
 void MainWindow::clearForm()
 {
     m_search->clear();
 }
 
+// Select the old query so the search shortcut starts a replacement query.
 void MainWindow::showSearch()
 {
     m_search->setFocus();
@@ -528,12 +548,13 @@ void MainWindow::showTemporaryStatus(const QString &message, int durationMs)
     bar->setGraphicsEffect(effect);
     auto *fade = new QPropertyAnimation(effect, "opacity", effect);
     fade->setDuration(FADE_DURATION_MS);
-    fade->setStartValue(0.0);
-    fade->setEndValue(1.0);
+    fade->setStartValue(HIDDEN_OPACITY);
+    fade->setEndValue(FULL_OPACITY);
     fade->start(QAbstractAnimation::DeleteWhenStopped);
     m_statusTimer.start(durationMs);
 }
 
+// Describe the project without opening or editing the catalog.
 void MainWindow::showAbout()
 {
     QMessageBox::about(this, QStringLiteral("О программе"),
@@ -544,11 +565,11 @@ namespace {
 // Parse a text row without silently replacing invalid fields.
 std::optional<Book> parseTextBook(const QStringList &fields)
 {
-    if (fields.size() != BOOK_FIELD_COUNT)
+    if (fields.size() != CatalogColumns::BOOK_FIELD_COUNT)
         return std::nullopt;
     bool validRating = false;
-    const int rating = fields.at(3).toInt(&validRating);
-    Book book{fields.at(0).trimmed(), fields.at(1).trimmed(), fields.at(2).trimmed(), rating};
+    const int rating = fields.at(CatalogColumns::RATING).toInt(&validRating);
+    Book book{fields.at(CatalogColumns::TITLE).trimmed(), fields.at(CatalogColumns::AUTHOR).trimmed(), fields.at(CatalogColumns::GENRE).trimmed(), rating};
     if (!validRating || !BookValidation::isValid(book))
         return std::nullopt;
     return book;
@@ -564,15 +585,15 @@ struct TextImport
 // Parse TSV in the worker thread and report progress without touching SQLite.
 void parseBooks(QPromise<TextImport> &promise, const QString &path)
 {
-    promise.setProgressRange(0, PROGRESS_COMPLETE_PERCENT);
+    promise.setProgressRange(PROGRESS_START_PERCENT, PROGRESS_COMPLETE_PERCENT);
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         promise.addResult(TextImport{{}, file.errorString()});
         return;
     }
-    const qint64 size = qMax<qint64>(1, file.size());
+    const qint64 size = qMax(MIN_PROGRESS_BYTES, file.size());
     TextImport result;
-    int previous = 0;
+    int previous = PROGRESS_START_PERCENT;
     for (int line = 1; !file.atEnd(); ++line) {
         if (promise.isCanceled())
             return;
@@ -602,6 +623,13 @@ void parseBooks(QPromise<TextImport> &promise, const QString &path)
 }
 }
 
+// Use the same commit-and-notify path after a complete CSV, JSON or TSV parse.
+void MainWindow::finishFileImport(const QList<Book> &books)
+{
+    if (appendBooks(books))
+        showTemporaryStatus(tr("Импортировано книг: %1").arg(books.size()), IMPORT_STATUS_MS);
+}
+
 // Keep file parsing off the UI thread, then commit the validated batch on the UI thread.
 void MainWindow::importText()
 {
@@ -611,11 +639,11 @@ void MainWindow::importText()
         return;
 
     auto *watcher = new QFutureWatcher<TextImport>(this);
-    auto *progress = new QProgressDialog(tr("Чтение списка книг…"), tr("Отмена"), 0, PROGRESS_COMPLETE_PERCENT, this);
+    auto *progress = new QProgressDialog(tr("Чтение списка книг…"), tr("Отмена"), PROGRESS_START_PERCENT, PROGRESS_COMPLETE_PERCENT, this);
     progress->setWindowModality(Qt::WindowModal);
     progress->setAutoClose(false);
     progress->setAutoReset(false);
-    progress->setMinimumDuration(0);
+    progress->setMinimumDuration(IMMEDIATE_PROGRESS_MS);
     connect(progress, &QProgressDialog::canceled, watcher, &QFutureWatcher<TextImport>::cancel);
     connect(watcher, &QFutureWatcher<TextImport>::progressValueChanged, progress,
             &QProgressDialog::setValue);
@@ -625,14 +653,25 @@ void MainWindow::importText()
             const TextImport result = watcher->result();
             if (!result.error.isEmpty())
                 QMessageBox::warning(this, tr("Ошибка импорта"), result.error);
-            else if (appendBooks(result.books))
-                showTemporaryStatus(tr("Импортировано книг: %1").arg(result.books.size()), IMPORT_STATUS_MS);
+            else
+                finishFileImport(result.books);
         }
         progress->deleteLater();
         watcher->deleteLater();
     });
     watcher->setFuture(QtConcurrent::run(parseBooks, path));
     progress->show();
+}
+
+// Report success only when QSaveFile has atomically replaced the destination.
+void MainWindow::finishFileExport(const QString &path, const QByteArray &contents, const QString &message)
+{
+    QString error;
+    if (!writeExportFile(path, contents, error)) {
+        QMessageBox::warning(this, tr("Ошибка экспорта"), error);
+        return;
+    }
+    showTemporaryStatus(message, SUCCESS_STATUS_MS);
 }
 
 // Encode a snapshot of the complete source model, not merely the visible filter.
@@ -642,17 +681,8 @@ void MainWindow::exportJson()
                                                      tr("JSON (*.json)"));
     if (path.isEmpty())
         return;
-    QList<Book> books;
-    books.reserve(m_books->rowCount());
-    for (int row = 0; row < m_books->rowCount(); ++row)
-        books.append(bookAt(row));
-    const QByteArray contents = CatalogJson::encode(books);
-    QString error;
-    if (!writeExportFile(path, contents, error)) {
-        QMessageBox::warning(this, tr("Ошибка экспорта"), error);
-        return;
-    }
-    showTemporaryStatus(tr("JSON сохранён"), SUCCESS_STATUS_MS);
+    const QByteArray contents = CatalogJson::encode(catalogSnapshot());
+    finishFileExport(path, contents, tr("JSON сохранён"));
 }
 
 // Validate the entire document before submitting it as one batch.
@@ -675,8 +705,7 @@ void MainWindow::importJson()
         QMessageBox::warning(this, tr("Ошибка формата"), detail);
         return;
     }
-    if (appendBooks(decoded.books))
-        showTemporaryStatus(tr("Импортировано книг: %1").arg(decoded.books.size()), IMPORT_STATUS_MS);
+    finishFileImport(decoded.books);
 }
 
 // CSV с двойными кавычками: запятые внутри поля не разделяют колонки.
@@ -726,17 +755,12 @@ void MainWindow::exportCsv()
 {
     const auto path=QFileDialog::getSaveFileName(this,tr("Экспорт каталога"),{},tr("CSV (*.csv)"));
     if(path.isEmpty()) return;
-    QByteArray bytes("title,author,genre,rating\r\n");
-    for(int i=0;i<m_books->rowCount();++i) {
-        const auto b=bookAt(i);
-        bytes+=(QStringList{csvCell(b.title),csvCell(b.author),csvCell(b.genre),QString::number(b.rating)}.join(u',')+QStringLiteral("\r\n")).toUtf8();
+    QByteArray bytes(CSV_HEADER);
+    bytes += CSV_LINE_ENDING;
+    for (const auto &b : catalogSnapshot()) {
+        bytes+=(QStringList{csvCell(b.title),csvCell(b.author),csvCell(b.genre),QString::number(b.rating)}.join(u',')+QString::fromLatin1(CSV_LINE_ENDING)).toUtf8();
     }
-    QString error;
-    if (!writeExportFile(path, bytes, error)) {
-        QMessageBox::warning(this, tr("Ошибка экспорта"), error);
-        return;
-    }
-    showTemporaryStatus(tr("CSV сохранён"), SUCCESS_STATUS_MS);
+    finishFileExport(path, bytes, tr("CSV сохранён"));
 }
 
 // Check the header and every row before passing the batch to storage.
@@ -747,9 +771,10 @@ void MainWindow::importCsv()
     QFile f(path);
     if(!f.open(QIODevice::ReadOnly)) { QMessageBox::warning(this,tr("Ошибка чтения"),f.errorString()); return; }
     QString text=QString::fromUtf8(f.readAll());
-    if(text.startsWith(QChar(0xFEFF))) text.remove(0,1);
+    if (text.startsWith(QChar::ByteOrderMark))
+        text.remove(0, 1);
     QList<QStringList> rows;
-    if(!readCsv(text,rows) || rows.isEmpty() || rows[0]!=QStringList{"title","author","genre","rating"}) {
+    if(!readCsv(text,rows) || rows.isEmpty() || rows.constFirst() != QString::fromLatin1(CSV_HEADER).split(u',')) {
         QMessageBox::warning(this,tr("Ошибка формата"),tr("Ожидается CSV с заголовком title,author,genre,rating.")); return;
     }
     QList<Book> books;
@@ -761,6 +786,6 @@ void MainWindow::importCsv()
         }
         books.append(*book);
     }
-    if(appendBooks(books)) showTemporaryStatus(tr("Импортировано книг: %1").arg(books.size()), IMPORT_STATUS_MS);
+    finishFileImport(books);
 }
 
