@@ -32,6 +32,9 @@ constexpr int HTTP_TOO_MANY_REQUESTS = 429;
 constexpr int RESULT_DIALOG_WIDTH = 540;
 constexpr int RESULT_DIALOG_HEIGHT = 310;
 constexpr int ISBN_FIELD_MIN_WIDTH = 140;
+constexpr int ISBN_RESULT_LIMIT = 3;
+constexpr int NO_RESULT_ROW = -1;
+constexpr int ISBN_INPUT_STRETCH = 1;
 
 // Keep Enter in the ISBN field separate from the dialog's Save action.
 class IsbnLineEdit final : public QLineEdit
@@ -40,6 +43,7 @@ public:
     using QLineEdit::QLineEdit;
 
 protected:
+    // Route a deliberate Enter press to ISBN lookup, not to the catalog's Save button.
     void keyPressEvent(QKeyEvent *event) override
     {
         if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
@@ -159,6 +163,36 @@ void requestData(QNetworkAccessManager *network, QDialog *dialog, const QUrl &ur
     });
 }
 
+// Apply the same cache and successful-response policy to both search modes.
+template <typename Result, typename Decode, typename Show>
+void lookupWithCache(QNetworkAccessManager *network, QDialog *dialog,
+                     const QUrl &url, const QString &cacheKey, QLabel *status,
+                     const std::function<void(bool)> &setBusy, Decode decode, Show show)
+{
+    if (const auto result = cached<Result>(cacheKey)) {
+        show(*result);
+        return;
+    }
+    requestData(network, dialog, url, status, setBusy, [=](const QByteArray &data) {
+        const Result result = decode(data);
+        if (result.status == decltype(result.status)::Found)
+            remember(cacheKey, result);
+        show(result);
+    });
+}
+
+// Scope the search to a few editions and return the ISBNs needed for exact matching.
+QUrl makeIsbnSearchUrl(const QString &isbn)
+{
+    QUrl url(QStringLiteral("https://openlibrary.org/search.json"));
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("q"), QStringLiteral("isbn:") + isbn);
+    query.addQueryItem(QStringLiteral("fields"), QStringLiteral("title,author_name,isbn"));
+    query.addQueryItem(QStringLiteral("limit"), QString::number(ISBN_RESULT_LIMIT));
+    url.setQuery(query);
+    return url;
+}
+
 // Only return a result when the user explicitly confirms a selection.
 std::optional<BookSearchHit> chooseBook(QDialog *parent, const QList<BookSearchHit> &matches)
 {
@@ -176,7 +210,7 @@ std::optional<BookSearchHit> chooseBook(QDialog *parent, const QList<BookSearchH
     for (const auto &hit : matches)
         list->addItem(QStringLiteral("%1 — %2").arg(hit.title, hit.author.isEmpty()
             ? QObject::tr("автор не указан") : hit.author));
-    list->setCurrentRow(-1);
+    list->setCurrentRow(NO_RESULT_ROW);
     layout->addWidget(list);
 
     auto *buttons = new QDialogButtonBox(&picker);
@@ -226,7 +260,7 @@ void addBookLookupFields(QDialog *dialog, QFormLayout *layout,
     auto *isbnSearch = new QPushButton(QObject::tr("Найти по ISBN"), dialog);
     isbnSearch->setObjectName(QStringLiteral("bookLookupButton"));
     auto *row = new QHBoxLayout;
-    row->addWidget(isbn, 1);
+    row->addWidget(isbn, ISBN_INPUT_STRETCH);
     row->addWidget(isbnSearch);
     layout->addRow(QObject::tr("ISBN"), row);
     auto *isbnStatus = new QLabel(QObject::tr("Если знаете ISBN, можно искать по нему."), dialog);
@@ -242,6 +276,7 @@ void addBookLookupFields(QDialog *dialog, QFormLayout *layout,
         textSearch->setEnabled(!busy);
     };
 
+    // Keep recommendation selection separate from saving anything to the catalog.
     const auto showMatches = [=](const BookSearchResult &result) {
         if (result.status != BookSearchStatus::Found) {
             textStatus->setText(result.status == BookSearchStatus::NotFound
@@ -269,16 +304,8 @@ void addBookLookupFields(QDialog *dialog, QFormLayout *layout,
             return;
         }
         const auto key = QString::fromLatin1(url.toEncoded());
-        if (const auto result = cached<BookSearchResult>(key)) {
-            showMatches(*result);
-            return;
-        }
-        requestData(network, dialog, url, textStatus, setBusy, [=](const QByteArray &data) {
-            const auto result = parseBookSearchResponse(data);
-            if (result.status == BookSearchStatus::Found)
-                remember(key, result);
-            showMatches(result);
-        });
+        lookupWithCache<BookSearchResult>(network, dialog, url, key, textStatus,
+                                         setBusy, parseBookSearchResponse, showMatches);
     });
 
     QObject::connect(isbn, &QLineEdit::textChanged, dialog, [=] {
@@ -290,6 +317,7 @@ void addBookLookupFields(QDialog *dialog, QFormLayout *layout,
         *filled = {};
         isbnStatus->setText(QObject::tr("Если знаете ISBN, можно искать по нему."));
     });
+    // Merge only into blank fields or values supplied by the previous ISBN lookup.
     const auto showIsbn = [=](const BookLookupResult &result) {
         if (result.status != BookLookupStatus::Found) {
             isbnStatus->setText(result.status == BookLookupStatus::NotFound
@@ -315,22 +343,10 @@ void addBookLookupFields(QDialog *dialog, QFormLayout *layout,
             isbnStatus->setText(QObject::tr("Укажите правильный ISBN-10 или ISBN-13."));
             return;
         }
-        if (const auto result = cached<BookLookupResult>(key)) {
-            showIsbn(*result);
-            return;
-        }
-        QUrl url(QStringLiteral("https://openlibrary.org/search.json"));
-        QUrlQuery query;
-        query.addQueryItem(QStringLiteral("q"), QStringLiteral("isbn:") + key);
-        query.addQueryItem(QStringLiteral("fields"), QStringLiteral("title,author_name,isbn"));
-        query.addQueryItem(QStringLiteral("limit"), QStringLiteral("3"));
-        url.setQuery(query);
-        requestData(network, dialog, url, isbnStatus, setBusy, [=](const QByteArray &data) {
-            const auto result = parseBookLookupResponse(data, key);
-            if (result.status == BookLookupStatus::Found)
-                remember(key, result);
-            showIsbn(result);
-        });
+        lookupWithCache<BookLookupResult>(network, dialog, makeIsbnSearchUrl(key), key,
+                                         isbnStatus, setBusy, [key](const QByteArray &data) {
+            return parseBookLookupResponse(data, key);
+        }, showIsbn);
     });
     QObject::connect(isbn, &QLineEdit::returnPressed, isbnSearch, &QPushButton::click);
     if (focusIsbn)
