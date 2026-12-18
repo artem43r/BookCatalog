@@ -1,3 +1,9 @@
+/**
+ * @file catalogbooklookup.h
+ * Описывает данные и интерфейс поиска книг в Open Library.
+ * Нужен для проверки ISBN, построения запросов и разбора ответов сервиса отдельно от формы.
+ */
+
 #pragma once
 
 #include <QByteArray>

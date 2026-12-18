@@ -1,3 +1,9 @@
+/**
+ * @file catalogfilter.h
+ * Описывает прокси-модель для поиска и фильтрации каталога.
+ * Нужен для отбора строк по тексту и жанру без изменения исходной модели SQLite.
+ */
+
 #pragma once
 
 #include <QSortFilterProxyModel>

@@ -1,3 +1,9 @@
+/**
+ * @file bookvalidation.h
+ * Содержит модель книги и общие правила проверки её полей.
+ * Нужен, чтобы форма, импорт и запись в SQLite проверяли данные одинаково.
+ */
+
 #pragma once
 
 #include <QRegularExpression>
