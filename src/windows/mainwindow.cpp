@@ -340,6 +340,10 @@ void MainWindow::createCentralWidget()
     m_table->setSelectionMode(QAbstractItemView::SingleSelection);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    // Preserve the order loaded from SQLite until the user picks a column.
+    m_table->horizontalHeader()->setSortIndicator(-1, Qt::AscendingOrder);
+    m_table->setSortingEnabled(true);
+
     connect(m_table, &QTableView::doubleClicked, this, [this](const QModelIndex &index) {
         editBook(m_proxy->mapToSource(index).row());
     });

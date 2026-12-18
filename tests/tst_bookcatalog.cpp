@@ -209,6 +209,43 @@ private slots:
         }
     }
 
+    // Sorting must remain numeric for ratings and keep the original book identities.
+    void sortsColumnsAndKeepsBookIdentity()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        MainWindow window(nullptr, dir.filePath(QStringLiteral("sort.sqlite")));
+        auto *table = window.findChild<QTableView *>(QStringLiteral("catalogTable"));
+        auto *search = window.findChild<QLineEdit *>(QStringLiteral("catalogSearch"));
+        auto *add = window.findChild<QAction *>(QStringLiteral("newBookAction"));
+        QVERIFY(table && search && add);
+        QVERIFY(table->isSortingEnabled());
+
+        const Book alpha{QStringLiteral("SortCheck Alpha"), QStringLiteral("A"),
+                         QStringLiteral("Test"), 5};
+        const Book zulu{QStringLiteral("SortCheck Zulu"), QStringLiteral("Z"),
+                        QStringLiteral("Test"), 1};
+        QVERIFY(fillBookDialog(window, alpha, add));
+        QVERIFY(fillBookDialog(window, zulu, add));
+        search->setText(QStringLiteral("SortCheck"));
+        auto *model = table->model();
+        QCOMPARE(model->rowCount(), 2);
+
+        table->sortByColumn(0, Qt::AscendingOrder);
+        QCOMPARE(model->index(0, 0).data().toString(), alpha.title);
+        table->sortByColumn(0, Qt::DescendingOrder);
+        QCOMPARE(model->index(0, 0).data().toString(), zulu.title);
+        table->sortByColumn(3, Qt::AscendingOrder);
+        QCOMPARE(model->index(0, 3).data().toInt(), 1);
+        const auto zuluIndex = model->index(0, 0);
+        const Book edited{zulu.title, zulu.author, zulu.genre, 3};
+        QVERIFY(fillBookDialog(window, edited, nullptr, table, zuluIndex));
+        QCOMPARE(model->rowCount(), 2);
+        QCOMPARE(model->index(0, 0).data().toString(), zulu.title);
+        QCOMPARE(model->index(0, 3).data().toInt(), 3);
+        QCOMPARE(model->index(1, 3).data().toInt(), 5);
+    }
+
     void staleEditReportsFailure()
     {
         QTemporaryDir dbDir;
