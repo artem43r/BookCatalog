@@ -31,3 +31,11 @@
 - **UDP и Open Library:** отдельная проверка в Ubuntu приняла корректную запись по loopback и отклонила повреждённые или повторную. Живой запрос через Qt Network после рефакторинга снова вернул HTTP 200 и восемь книг.
 
 Final verification of this follow-up: Windows Release CTest 3/3 (10.07 s), Ubuntu WSL Release CTest 3/3 (10.64 s), AddressSanitizer with leak detection CTest 3/3 (11.41 s). The Linux test log explicitly confirms the click stress and CSV/TSV cases. Both dist packages were rebuilt.
+
+## Точечная проверка пунктов 14, 16 и 19
+
+- **Код №14.** Добавлены пояснения к условиям фильтрации, обработчикам окна, диаграмме, импорту/экспорту, протоколу обмена и вспомогательным тестам. Пример для показа: комментарий над `CatalogFilter::filterAcceptsRow` в `src/models/catalogfilter.h`.
+- **Код №16.** Значение минимальной ширины столбика называется `MIN_BAR_SPAN`; координаты, размеры, время служебных операций и номер новой строки получили имена. Поля вместо необъяснённых индексов читаются через `CatalogColumns::GENRE`, `RATING` и другие имена.
+- **Код №19.** `src/models/catalogcolumns.h` — одно определение порядка полей для окна, фильтра, диаграммы, импорта и UDP. Поиск по ISBN и по тексту используют один адрес Open Library в слое API; параметры запроса ISBN покрыты автотестом. Повторяющиеся операции окна и поиска объединены в общие функции.
+
+Verification of this revision: Windows Release CTest 3/3 (10.12 s), Ubuntu WSL Release CTest 3/3 (10.84 s), AddressSanitizer with leak detection CTest 3/3 (11.52 s). Both dist packages were rebuilt.
