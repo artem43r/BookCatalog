@@ -2,6 +2,7 @@
 #include "catalogbooklookup.h"
 
 #include <QCache>
+#include <QDebug>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QElapsedTimer>
@@ -22,7 +23,14 @@
 #include <optional>
 
 namespace {
-// Keeps Enter in the ISBN field from submitting the entire form.
+constexpr int CACHE_MAX_ENTRIES = 32;
+constexpr int CACHE_TTL_MS = 60 * 60 * 1000;
+constexpr int REQUEST_INTERVAL_MS = 1000;
+constexpr int REQUEST_TIMEOUT_MS = 8000;
+constexpr int HTTP_OK = 200;
+constexpr int HTTP_TOO_MANY_REQUESTS = 429;
+
+// Keep Enter in the ISBN field separate from the dialog's Save action.
 class IsbnLineEdit final : public QLineEdit
 {
 public:
@@ -58,7 +66,7 @@ struct CachedResult
 template <typename Result>
 QCache<QString, CachedResult<Result>> &cache()
 {
-    static QCache<QString, CachedResult<Result>> entries(32);
+    static QCache<QString, CachedResult<Result>> entries(CACHE_MAX_ENTRIES);
     return entries;
 }
 
@@ -66,7 +74,7 @@ template <typename Result>
 std::optional<Result> cached(const QString &key)
 {
     const auto *entry = cache<Result>().object(key);
-    if (entry && entry->age.elapsed() < 3600000)
+    if (entry && entry->age.elapsed() < CACHE_TTL_MS)
         return entry->result;
     return std::nullopt;
 }
@@ -84,7 +92,7 @@ void requestData(QNetworkAccessManager *network, QDialog *dialog, const QUrl &ur
                  const std::function<void(const QByteArray &)> &consume)
 {
     static QElapsedTimer lastRequest;
-    if (lastRequest.isValid() && lastRequest.elapsed() < 1000) {
+    if (lastRequest.isValid() && lastRequest.elapsed() < REQUEST_INTERVAL_MS) {
         status->setText(QObject::tr("Подождите секунду перед следующим запросом."));
         return;
     }
@@ -97,7 +105,7 @@ void requestData(QNetworkAccessManager *network, QDialog *dialog, const QUrl &ur
     status->setText(QObject::tr("Ищем книги в Open Library…"));
 
     auto *reply = network->get(request);
-    QTimer::singleShot(8000, Qt::PreciseTimer, reply, [reply] {
+    QTimer::singleShot(REQUEST_TIMEOUT_MS, Qt::PreciseTimer, reply, [reply] {
         if (reply->isRunning()) {
             reply->setProperty("lookupTimedOut", true);
             reply->abort();
@@ -111,17 +119,33 @@ void requestData(QNetworkAccessManager *network, QDialog *dialog, const QUrl &ur
         const auto error = reply->error();
         const auto http = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const bool timedOut = reply->property("lookupTimedOut").toBool();
-        const auto data = error == QNetworkReply::NoError && http == 200 ? reply->readAll() : QByteArray();
+        const bool succeeded = error == QNetworkReply::NoError && http == HTTP_OK;
+        const auto data = succeeded ? reply->readAll() : QByteArray();
         reply->deleteLater();
         setBusy(false);
-        if (timedOut) {
-            status->setText(QObject::tr("Open Library не ответила за 8 секунд. Заполните форму вручную или повторите поиск."));
-        } else if (http == 429) {
-            status->setText(QObject::tr("Слишком много запросов к Open Library. Попробуйте позже."));
-        } else if (error != QNetworkReply::NoError || http != 200) {
-            status->setText(QObject::tr("Не удалось связаться с Open Library. Данные можно ввести вручную."));
-        } else {
+        if (succeeded) {
             consume(data);
+            return;
+        }
+        if (error == QNetworkReply::OperationCanceledError && !timedOut)
+            return;
+
+        // Record error codes without a URL: its search terms are private catalog input.
+        qWarning() << "Open Library request failed: HTTP" << http
+                   << "network error" << int(error) << "timeout" << timedOut;
+        if (timedOut || error == QNetworkReply::TimeoutError) {
+            status->setText(QObject::tr("Open Library не ответила вовремя. Повторите поиск позже или заполните форму вручную."));
+        } else if (http == HTTP_TOO_MANY_REQUESTS) {
+            status->setText(QObject::tr("Слишком много запросов к Open Library. Попробуйте позже (HTTP %1).").arg(http));
+        } else if (http > 0 && http != HTTP_OK) {
+            status->setText(QObject::tr("Open Library вернула ошибку HTTP %1. Данные можно ввести вручную.").arg(http));
+        } else if (error == QNetworkReply::SslHandshakeFailedError) {
+            status->setText(QObject::tr("Не удалось установить защищённое соединение с Open Library (TLS). Данные можно ввести вручную."));
+        } else if (error == QNetworkReply::HostNotFoundError) {
+            status->setText(QObject::tr("Не удалось найти адрес Open Library (DNS). Проверьте подключение к интернету."));
+        } else {
+            status->setText(QObject::tr("Не удалось связаться с Open Library (ошибка сети %1). Данные можно ввести вручную.")
+                                .arg(int(error)));
         }
     });
 }

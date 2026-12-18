@@ -21,13 +21,16 @@ class FixtureReply final : public QNetworkReply
 {
 public:
     FixtureReply(QNetworkAccessManager::Operation operation, const QNetworkRequest &request,
-                 QByteArray body, QObject *parent)
+                 QByteArray body, int httpStatus, NetworkError error, QObject *parent)
         : QNetworkReply(parent), m_body(std::move(body))
     {
         setOperation(operation);
         setRequest(request);
         setUrl(request.url());
-        setAttribute(QNetworkRequest::HttpStatusCodeAttribute, 200);
+        if (httpStatus > 0)
+            setAttribute(QNetworkRequest::HttpStatusCodeAttribute, httpStatus);
+        if (error != NoError)
+            setError(error, QStringLiteral("Fixture network failure"));
         setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
         open(QIODevice::ReadOnly | QIODevice::Unbuffered);
         QTimer::singleShot(0, this, [this] {
@@ -74,6 +77,8 @@ class FixtureNetwork final : public QNetworkAccessManager
 {
 public:
     QList<QByteArray> fixtures;
+    QList<int> statusCodes;
+    QList<QNetworkReply::NetworkError> errors;
     QList<QNetworkRequest> requests;
     int completed = 0;
 
@@ -83,7 +88,10 @@ protected:
     {
         requests.append(request);
         auto *reply = new FixtureReply(operation, request,
-                                       fixtures.isEmpty() ? QByteArray() : fixtures.takeFirst(), this);
+                                       fixtures.isEmpty() ? QByteArray() : fixtures.takeFirst(),
+                                       statusCodes.isEmpty() ? 200 : statusCodes.takeFirst(),
+                                       errors.isEmpty() ? QNetworkReply::NoError : errors.takeFirst(),
+                                       this);
         connect(reply, &QNetworkReply::finished, this, [this] { ++completed; });
         return reply;
     }
@@ -263,6 +271,45 @@ private slots:
         QVERIFY(!editor.findChild<QDialog *>(QStringLiteral("bookSearchResultDialog")));
         QCOMPARE(editor.author->text(), QStringLiteral("Second author"));
         QVERIFY(editor.title->text().isEmpty());
+    }
+
+    void networkFailuresGiveUsefulStatusAndKeepInput_data()
+    {
+        QTest::addColumn<int>("httpStatus");
+        QTest::addColumn<int>("networkError");
+        QTest::addColumn<QString>("expectedCode");
+        QTest::newRow("HTTP rate limit")
+            << 429 << int(QNetworkReply::UnknownContentError) << QStringLiteral("HTTP 429");
+        QTest::newRow("HTTP unavailable")
+            << 503 << int(QNetworkReply::ServiceUnavailableError) << QStringLiteral("HTTP 503");
+        QTest::newRow("TLS")
+            << 0 << int(QNetworkReply::SslHandshakeFailedError) << QStringLiteral("TLS");
+        QTest::newRow("DNS")
+            << 0 << int(QNetworkReply::HostNotFoundError) << QStringLiteral("DNS");
+    }
+
+    void networkFailuresGiveUsefulStatusAndKeepInput()
+    {
+        QFETCH(int, httpStatus);
+        QFETCH(int, networkError);
+        QFETCH(QString, expectedCode);
+        // The global per-second limiter is shared with earlier cases.
+        QTest::qWait(1100);
+        FixtureNetwork network;
+        network.statusCodes << httpStatus;
+        network.errors << static_cast<QNetworkReply::NetworkError>(networkError);
+        LookupEditor editor(&network);
+        QVERIFY(editor.textSearch() && editor.textStatus());
+        editor.title->setText(QStringLiteral("Do not overwrite this title"));
+        editor.author->setText(QStringLiteral("Do not overwrite this author"));
+        editor.textSearch()->click();
+
+        QTRY_COMPARE_WITH_TIMEOUT(network.completed, 1, 2000);
+        QVERIFY2(editor.textStatus()->text().contains(expectedCode), qPrintable(editor.textStatus()->text()));
+        QVERIFY(editor.textSearch()->isEnabled());
+        QCOMPARE(editor.title->text(), QStringLiteral("Do not overwrite this title"));
+        QCOMPARE(editor.author->text(), QStringLiteral("Do not overwrite this author"));
+        QVERIFY(!editor.findChild<QDialog *>(QStringLiteral("bookSearchResultDialog")));
     }
 
     void isbnLookupStillFillsTitleAndAuthor()
